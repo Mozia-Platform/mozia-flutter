@@ -1,0 +1,149 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'auth.dart';
+import 'files.dart';
+import 'functions.dart';
+import 'live_query.dart';
+import 'push.dart';
+import 'records.dart';
+import 'types.dart';
+
+class Mozia {
+  const Mozia({required this.config})
+      : auth = AuthApi(config),
+        records = RecordsApi(config),
+        files = FilesApi(config),
+        push = PushApi(config),
+        functions = FunctionsApi(config),
+        livequery = LiveQueryApi(config);
+
+  final MoziaConfig config;
+  final AuthApi auth;
+  final RecordsApi records;
+  final FilesApi files;
+  final PushApi push;
+  final FunctionsApi functions;
+  final LiveQueryApi livequery;
+
+  Mozia withSession(String sessionToken) {
+    return Mozia(
+      config: config.copyWith(sessionToken: sessionToken),
+    );
+  }
+}
+
+String appPath(Object appId, String path) {
+  return '/api/apps/$appId$path';
+}
+
+Uri moziaUri(MoziaConfig config, String path, [Map<String, String>? queryParameters]) {
+  final baseUri = Uri.parse(config.baseUrl);
+  final resolved = baseUri.resolve(path);
+
+  if (queryParameters == null || queryParameters.isEmpty) {
+    return resolved;
+  }
+
+  return resolved.replace(
+    queryParameters: {
+      ...resolved.queryParameters,
+      ...queryParameters,
+    },
+  );
+}
+
+Map<String, String> moziaHeaders(MoziaConfig config, {Map<String, String>? extra}) {
+  final headers = <String, String>{
+    'Accept': 'application/json',
+    'X-Mozia-App-Key': config.appKey,
+  };
+
+  if (config.sessionToken case final token?) {
+    headers['X-Mozia-Session-Token'] = token;
+  }
+
+  if (extra != null) {
+    headers.addAll(extra);
+  }
+
+  return headers;
+}
+
+Future<Map<String, dynamic>> requestJson(
+  MoziaConfig config,
+  String path, {
+  String method = 'GET',
+  Object? body,
+  Map<String, String>? queryParameters,
+  Map<String, String>? headers,
+}) async {
+  final uri = moziaUri(config, path, queryParameters);
+  final requestHeaders = moziaHeaders(
+    config,
+    extra: {
+      if (body != null) 'Content-Type': 'application/json',
+      ...?headers,
+    },
+  );
+
+  late final http.Response response;
+  final encodedBody = body == null ? null : jsonEncode(body);
+
+  switch (method) {
+    case 'POST':
+      response = await http.post(uri, headers: requestHeaders, body: encodedBody);
+      break;
+    case 'PUT':
+      response = await http.put(uri, headers: requestHeaders, body: encodedBody);
+      break;
+    case 'PATCH':
+      response = await http.patch(uri, headers: requestHeaders, body: encodedBody);
+      break;
+    case 'DELETE':
+      response = await http.delete(uri, headers: requestHeaders, body: encodedBody);
+      break;
+    default:
+      response = await http.get(uri, headers: requestHeaders);
+      break;
+  }
+
+  return decodeResponse(response);
+}
+
+Future<void> requestNoContent(
+  MoziaConfig config,
+  String path, {
+  String method = 'DELETE',
+  Object? body,
+  Map<String, String>? queryParameters,
+  Map<String, String>? headers,
+}) async {
+  await requestJson(
+    config,
+    path,
+    method: method,
+    body: body,
+    queryParameters: queryParameters,
+    headers: headers,
+  );
+}
+
+Map<String, dynamic> decodeResponse(http.Response response) {
+  if (response.statusCode < 200 || response.statusCode >= 300) {
+    throw MoziaError.fromResponse(response);
+  }
+
+  if (response.body.trim().isEmpty) {
+    return const <String, dynamic>{};
+  }
+
+  final decoded = jsonDecode(response.body);
+  if (decoded is Map<String, dynamic>) {
+    return decoded;
+  }
+
+  return <String, dynamic>{'data': decoded};
+}
+
