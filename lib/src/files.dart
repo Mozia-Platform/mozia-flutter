@@ -68,6 +68,20 @@ class FilesApi {
     return FileResponse.fromJson(json);
   }
 
+  Future<Uint8List> downloadBytes(Object appId, int fileId) async {
+    final response = await http.get(
+      moziaUri(config, appPath(appId, '/files/$fileId')),
+      headers: moziaHeaders(config),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      decodeResponse(response);
+    }
+
+    return response.bodyBytes;
+  }
+
+  @Deprecated('A bare URL is not authenticated. Use downloadBytes instead.')
   String getUrl(Object appId, int fileId) {
     return '${config.baseUrl}${appPath(appId, '/files/$fileId')}';
   }
@@ -80,4 +94,3 @@ class FilesApi {
     );
   }
 }
-
