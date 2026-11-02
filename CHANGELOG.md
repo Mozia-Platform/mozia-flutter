@@ -9,6 +9,10 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 
 ### Breaking
 
+- **Signup now sends the payload the server actually validates.** `SignupParams` changes from
+  `{email?, username?, password, data?}` to `{name, email, password, passwordConfirmation,
+  deviceInfo?}`, all required but `deviceInfo`. The old shape was rejected with 422 on every call.
+  `LoginParams` becomes `{email, password, deviceInfo?}`.
 - **`LiveQueryApi.subscribe` returns `MoziaLiveQuerySubscription`** instead of
   `MoziaLiveQueryUnsubscribe`, and that typedef is removed. Existing code written as
   `final unsub = await client.livequery.subscribe(...); await unsub();` does not compile; use
@@ -18,6 +22,9 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 
 ### Added
 
+- `DeviceInfo`, and optional `deviceInfo` on signup and login, mapped to the
+  `device_info.{device_name,os,browser}` the server accepts.
+- Signup contract tests asserting the exact serialised body.
 - Real WebSocket live queries, replacing the REST registration the caller had to poll.
 - `record.removed`, emitted when a record stops matching the query or stops being visible to the
   subscriber — previously indistinguishable from silence.

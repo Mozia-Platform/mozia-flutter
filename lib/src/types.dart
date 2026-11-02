@@ -77,18 +77,34 @@ class MoziaError implements Exception {
       message: body['message'] as String? ?? 'Request failed: ${response.statusCode}',
       status: response.statusCode,
       code: body['code'] as String?,
-      errors: ((body['errors'] as Map?)?.map(
-            (key, value) => MapEntry(
-              key.toString(),
-              (value as List).map((item) => item.toString()).toList(),
-            ),
-          )) ??
-          const <String, List<String>>{},
+      // Tolerant on purpose. A server that has nothing to say for a field answers
+      // `"errors": []`, and a hard cast to Map turned that into a TypeError thrown
+      // from inside the error path -- the client crashed instead of reporting the
+      // failure it was handed.
+      errors: _parseErrors(body['errors']),
     );
   }
 
   @override
   String toString() => 'MoziaError(status: $status, message: $message, code: $code)';
+
+  /// Reads a validation-error map, accepting anything the server might send without
+  /// throwing from inside the error path.
+  static Map<String, List<String>> _parseErrors(Object? raw) {
+    if (raw is! Map) {
+      return const <String, List<String>>{};
+    }
+
+    final parsed = <String, List<String>>{};
+
+    raw.forEach((key, value) {
+      parsed[key.toString()] = value is List
+          ? value.map((item) => item.toString()).toList()
+          : <String>[value.toString()];
+    });
+
+    return parsed;
+  }
 }
 
 @immutable
@@ -396,45 +412,80 @@ class LogoutResponse {
   final String? message;
 }
 
+/// Optional device metadata recorded against the session and used to create or
+/// update a push installation. Only these three fields are accepted by the server.
+@immutable
+class DeviceInfo {
+  const DeviceInfo({this.deviceName, this.os, this.browser});
+
+  final String? deviceName;
+  final String? os;
+  final String? browser;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (deviceName != null) 'device_name': deviceName,
+        if (os != null) 'os': os,
+        if (browser != null) 'browser': browser,
+      };
+}
+
+/// App-user signup payload.
+///
+/// Everything but [deviceInfo] is required, and [passwordConfirmation] is not a
+/// formality: the server validates `password` with `confirmed`, so a signup without
+/// it is rejected with 422 rather than quietly accepted.
 @immutable
 class SignupParams {
   const SignupParams({
-    this.email,
-    this.username,
+    required this.name,
+    required this.email,
     required this.password,
-    this.data,
+    required this.passwordConfirmation,
+    this.deviceInfo,
   });
 
-  final String? email;
-  final String? username;
+  final String name;
+  final String email;
   final String password;
-  final Map<String, dynamic>? data;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        if (email != null) 'email': email,
-        if (username != null) 'username': username,
-        'password': password,
-        if (data != null) 'data': data,
-      };
+  /// Must equal [password]. Sent as `password_confirmation`.
+  final String passwordConfirmation;
+  final DeviceInfo? deviceInfo;
+
+  Map<String, dynamic> toJson() {
+    final device = deviceInfo?.toJson();
+
+    return <String, dynamic>{
+      'name': name,
+      'email': email,
+      'password': password,
+      'password_confirmation': passwordConfirmation,
+      if (device != null && device.isNotEmpty) 'device_info': device,
+    };
+  }
 }
 
 @immutable
 class LoginParams {
   const LoginParams({
-    this.email,
-    this.username,
+    required this.email,
     required this.password,
+    this.deviceInfo,
   });
 
-  final String? email;
-  final String? username;
+  final String email;
   final String password;
+  final DeviceInfo? deviceInfo;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        if (email != null) 'email': email,
-        if (username != null) 'username': username,
-        'password': password,
-      };
+  Map<String, dynamic> toJson() {
+    final device = deviceInfo?.toJson();
+
+    return <String, dynamic>{
+      'email': email,
+      'password': password,
+      if (device != null && device.isNotEmpty) 'device_info': device,
+    };
+  }
 }
 
 @immutable
