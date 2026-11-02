@@ -1,0 +1,12 @@
+# Dart/Flutter build output and tool state
+.dart_tool/
+build/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# This is a library package, so the resolved lockfile is not committed:
+# consumers resolve against their own constraints.
+pubspec.lock
+
+.DS_Store
