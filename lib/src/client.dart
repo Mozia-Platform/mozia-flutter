@@ -11,7 +11,7 @@ import 'records.dart';
 import 'types.dart';
 
 class Mozia {
-  const Mozia({required this.config})
+  Mozia({required this.config})
       : auth = AuthApi(config),
         records = RecordsApi(config),
         files = FilesApi(config),
@@ -146,4 +146,3 @@ Map<String, dynamic> decodeResponse(http.Response response) {
 
   return <String, dynamic>{'data': decoded};
 }
-

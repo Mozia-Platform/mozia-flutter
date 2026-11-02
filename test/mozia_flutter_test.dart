@@ -22,10 +22,11 @@ void main() {
 
   group('Mozia', () {
     test('withSession returns a client with the new token', () {
-      const original = Mozia(
+      final original = Mozia(
         config: MoziaConfig(
           serverURL: 'https://example.com',
           appKey: 'test-key',
+          reverbHost: 'ws.example.com',
         ),
       );
 
@@ -34,6 +35,24 @@ void main() {
       expect(sessionClient.config.sessionToken, 'session-token');
       expect(sessionClient.config.appKey, 'test-key');
       expect(sessionClient.config.baseUrl, 'https://example.com');
+      expect(sessionClient.config.reverbHost, 'ws.example.com');
+    });
+  });
+
+  group('MoziaLiveQueryEvent', () {
+    test('parses a safe removal payload without ACL internals', () {
+      final event = MoziaLiveQueryEvent.fromJson(6, <String, dynamic>{
+        'subscription_id': 'sub-safe',
+        'type': 'record.removed',
+        'collection_id': 4,
+        'record': <String, dynamic>{'id': 9},
+        'timestamp': '2026-10-26T12:00:00Z',
+      });
+
+      expect(event.type, 'record.removed');
+      expect(event.record.id, 9);
+      expect(event.record.data, isEmpty);
+      expect(event.record.acl, isNull);
     });
   });
 }

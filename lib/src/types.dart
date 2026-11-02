@@ -9,11 +9,19 @@ class MoziaConfig {
     required this.serverURL,
     required this.appKey,
     this.sessionToken,
+    this.reverbKey,
+    this.reverbHost,
+    this.reverbPort,
+    this.reverbSecure,
   });
 
   final String serverURL;
   final String appKey;
   final String? sessionToken;
+  final String? reverbKey;
+  final String? reverbHost;
+  final int? reverbPort;
+  final bool? reverbSecure;
 
   String get baseUrl => serverURL.endsWith('/') ? serverURL.substring(0, serverURL.length - 1) : serverURL;
 
@@ -21,11 +29,19 @@ class MoziaConfig {
     String? serverURL,
     String? appKey,
     String? sessionToken,
+    String? reverbKey,
+    String? reverbHost,
+    int? reverbPort,
+    bool? reverbSecure,
   }) {
     return MoziaConfig(
       serverURL: serverURL ?? this.serverURL,
       appKey: appKey ?? this.appKey,
       sessionToken: sessionToken ?? this.sessionToken,
+      reverbKey: reverbKey ?? this.reverbKey,
+      reverbHost: reverbHost ?? this.reverbHost,
+      reverbPort: reverbPort ?? this.reverbPort,
+      reverbSecure: reverbSecure ?? this.reverbSecure,
     );
   }
 }
