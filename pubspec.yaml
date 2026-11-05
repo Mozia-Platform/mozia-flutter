@@ -1,9 +1,9 @@
 name: mozia_flutter
 description: Mozia Flutter SDK for MBaaS. Thin wrapper around the Mozia API for auth, records, files, push, functions, and live query subscriptions.
 version: 0.1.0
-homepage: https://github.com/mozia/platform
-repository: https://github.com/mozia/platform
-issue_tracker: https://github.com/mozia/platform/issues
+homepage: https://github.com/Mozia-Platform/mozia-flutter
+repository: https://github.com/Mozia-Platform/mozia-flutter
+issue_tracker: https://github.com/Mozia-Platform/mozia-flutter/issues
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
