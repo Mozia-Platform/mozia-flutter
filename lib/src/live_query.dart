@@ -306,6 +306,17 @@ class _MoziaRealtimeConnection {
         cancelOnError: false,
       );
 
+      // WebSocketChannel.connect() reports a failed handshake on BOTH `ready` and the
+      // stream. The stream listener above is this client's reporting path -- it notifies
+      // subscribers and completes the connect future, so the caller can catch it.
+      //
+      // `ready` was never observed, so its copy of the same error stayed unhandled and
+      // reached the zone: `FlutterError.onError` fired even when the caller had caught
+      // the Future correctly. Observing it here marks that copy handled. It is not
+      // discarded -- the identical error still arrives through the stream, which remains
+      // the single delivery channel, so nothing is reported twice and nothing is lost.
+      unawaited(_websocket!.ready.catchError((Object _, StackTrace __) {}));
+
       await completer.future;
 
       for (final registration in _subscriptions.values) {
