@@ -1,4 +1,19 @@
-# mozia_flutter
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mozia-wordmark-panel.png">
+    <img src=".github/assets/mozia-wordmark.png" alt="Mozia" width="320">
+  </picture>
+</p>
+
+<p align="center">
+  <strong>Your Backend. Your Database. Your Hosting.</strong>
+</p>
+
+<p align="center">The Dart and Flutter client for Mozia — auth, records, files, push, functions and live queries.</p>
+
+---
+
+> **Availability.** **Not on pub.dev.** `flutter pub add mozia_flutter` will not resolve.
 
 Mozia Flutter SDK for MBaaS. It mirrors the existing Mozia JS, Android, and iOS SDK surface as a thin wrapper around the Mozia API.
 
