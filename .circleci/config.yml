@@ -1,0 +1,132 @@
+# mozia_flutter on CircleCI (CIRCLECI-ADOPTION-01).
+#
+# A companion to GitHub Actions while it is unavailable (the organization's included
+# Actions allowance is exhausted). It runs the checks of PR #1's .github/workflows/ci.yml,
+# on the same pinned Flutter 3.24.0. Nothing here publishes: `pub publish --dry-run`
+# contacts no credentials and uploads nothing. The package is not on pub.dev.
+#
+# This configuration expects the package as it stands after PR #1 (it fixes the compile
+# errors on today's main and adds the LICENSE pub requires). On today's main, analyze, the
+# tests and the publish dry run fail: those are real defects of main, not of this config.
+#
+# Cost controls (CircleCI Free plan, Docker small = 5 credits/min): one automatic workflow on
+# the branches in the filter; no orbs, schedules or parallelism. No secrets are needed.
+
+version: 2.1
+
+# Flutter 3.24.0 (Dart 3.5), as PR #1's workflow. Tag verified on ghcr.io on 2026-11-14 and
+# pinned by digest so the image cannot change under an untouched branch.
+executors:
+  flutter:
+    docker:
+      - image: ghcr.io/cirruslabs/flutter:3.24.0@sha256:eeef49aa71066f71c5b53962ff957f6edd84949da6496ea432f7f455db220b08
+    resource_class: small
+
+commands:
+  pub-get:
+    steps:
+      - restore_cache:
+          keys:
+            # No pubspec.lock is committed (a library), so the key is the manifest + toolchain.
+            - pub-v1-flutter3.24.0-{{ checksum "pubspec.yaml" }}
+      - run:
+          name: flutter pub get
+          command: flutter pub get
+      - save_cache:
+          key: pub-v1-flutter3.24.0-{{ checksum "pubspec.yaml" }}
+          paths:
+            - ~/.pub-cache
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            mkdir -p test-results
+            {
+              echo "repository: ${CIRCLE_PROJECT_USERNAME:-}/${CIRCLE_PROJECT_REPONAME:-}"
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "branch:     ${CIRCLE_BRANCH:-}"
+              echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
+              echo "os:         $(uname -srm)"
+              echo "flutter:    $(flutter --version | head -1)"
+              echo "dart:       $(dart --version 2>&1)"
+              echo "package:    $(sed -n 's/^version: //p' pubspec.yaml)"
+            } | tee test-results/environment.txt
+
+jobs:
+  analyze-and-test:
+    executor: flutter
+    steps:
+      - checkout
+      - pub-get
+      # Reported, not enforced, as in PR #1's workflow: the package has never been
+      # `dart format` clean, and reformatting it is its own change, not CI.
+      - run:
+          name: Formatting (reported, not enforced)
+          command: dart format --output=none --set-exit-if-changed lib/ test/ || echo "format differences reported above (not enforced)"
+      - run:
+          name: Analyze
+          command: flutter analyze --fatal-infos --fatal-warnings
+      - run:
+          name: Tests (at least 39 passing; exactly 1 skip, the opt-in live suite)
+          command: |
+            set -uo pipefail
+            mkdir -p test-results
+            flutter test --reporter expanded 2>&1 | tee test-results/tests.txt
+            status=${PIPESTATUS[0]}
+            [ $status -eq 0 ] || exit $status
+            last=$(grep -E '^[0-9:]+ \+[0-9]+' test-results/tests.txt | tail -1)
+            echo "$last" | tee test-results/summary.txt
+            passed=$(echo "$last" | sed -nE 's/^[0-9:]+ \+([0-9]+).*/\1/p')
+            skipped=$(echo "$last" | sed -nE 's/.* ~([0-9]+).*/\1/p')
+            echo "$last" | grep -q 'All tests passed!' || { echo "not all tests passed"; exit 1; }
+            [ "${passed:-0}" -ge 39 ] || { echo "expected at least 39 passing tests, got ${passed:-0}"; exit 1; }
+            # The one skip is test/live without MOZIA_LIVE_URL; anything else skipped is a failure.
+            [ "${skipped:-0}" -eq 1 ] || { echo "expected exactly 1 skipped (the live suite), got ${skipped:-0}"; exit 1; }
+      - run:
+          name: Error classification is not public API
+          command: |
+            set -euo pipefail
+            cat > test/zz_leak_probe.dart \<<'DART'
+            import 'package:mozia_flutter/mozia_flutter.dart';
+
+            void main() {
+              isPermanentSubscriptionError(Exception('probe'));
+            }
+            DART
+            # Captured first, then matched: `analyze | grep -q` under pipefail fails at random
+            # when grep exits early and analyze is killed by SIGPIPE.
+            out=$(dart analyze test/zz_leak_probe.dart 2>&1 || true)
+            rm test/zz_leak_probe.dart
+            echo "$out"
+            case "$out" in
+              *undefined_function*) echo "ok: the predicates are not exported from the public barrel" ;;
+              *) echo "live-query error predicates are importable from the public barrel"; exit 1 ;;
+            esac
+      - store_artifacts:
+          path: test-results
+          destination: analyze-and-test
+
+  publish-dry-run:
+    executor: flutter
+    steps:
+      - checkout
+      - pub-get
+      - run:
+          name: pub publish --dry-run (validates the manifest and contents; uploads nothing)
+          command: dart pub publish --dry-run
+      - store_artifacts:
+          path: test-results
+          destination: publish-dry-run
+
+workflows:
+  checks:
+    jobs:
+      - analyze-and-test:
+          filters: &review-branches
+            branches:
+              only:
+                - main
+                - develop
+                - /^(phase-0|fix|feat|chore|ci|security|brand|docs)\/.+/
+      - publish-dry-run:
+          filters: *review-branches
