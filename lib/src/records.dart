@@ -23,7 +23,8 @@ class RecordsApi {
     );
   }
 
-  Future<RecordResponse> get(Object appId, int collectionId, int recordId) async {
+  Future<RecordResponse> get(
+      Object appId, int collectionId, int recordId) async {
     final json = await requestJson(
       config,
       appPath(appId, '/collections/$collectionId/records/$recordId'),
@@ -107,4 +108,3 @@ class RecordsApi {
     );
   }
 }
-

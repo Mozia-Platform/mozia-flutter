@@ -38,7 +38,8 @@ String appPath(Object appId, String path) {
   return '/api/apps/$appId$path';
 }
 
-Uri moziaUri(MoziaConfig config, String path, [Map<String, String>? queryParameters]) {
+Uri moziaUri(MoziaConfig config, String path,
+    [Map<String, String>? queryParameters]) {
   final baseUri = Uri.parse(config.baseUrl);
   final resolved = baseUri.resolve(path);
 
@@ -54,7 +55,8 @@ Uri moziaUri(MoziaConfig config, String path, [Map<String, String>? queryParamet
   );
 }
 
-Map<String, String> moziaHeaders(MoziaConfig config, {Map<String, String>? extra}) {
+Map<String, String> moziaHeaders(MoziaConfig config,
+    {Map<String, String>? extra}) {
   final headers = <String, String>{
     'Accept': 'application/json',
     'X-Mozia-App-Key': config.appKey,
@@ -93,16 +95,20 @@ Future<Map<String, dynamic>> requestJson(
 
   switch (method) {
     case 'POST':
-      response = await http.post(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.post(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'PUT':
-      response = await http.put(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.put(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'PATCH':
-      response = await http.patch(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.patch(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'DELETE':
-      response = await http.delete(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.delete(uri, headers: requestHeaders, body: encodedBody);
       break;
     default:
       response = await http.get(uri, headers: requestHeaders);

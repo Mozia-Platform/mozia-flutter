@@ -8,4 +8,3 @@ export 'src/live_query.dart';
 export 'src/push.dart';
 export 'src/records.dart';
 export 'src/types.dart';
-

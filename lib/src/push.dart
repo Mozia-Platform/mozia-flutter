@@ -43,4 +43,3 @@ class PushApi {
     return InstallationResponse.fromJson(json);
   }
 }
-

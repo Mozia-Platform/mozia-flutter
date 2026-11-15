@@ -28,7 +28,8 @@ void main() {
     test('server and transport errors are not permanent', () {
       expect(isPermanentAuthorizationError(error(500)), isFalse);
       expect(isPermanentAuthorizationError(error(502)), isFalse);
-      expect(isPermanentAuthorizationError(Exception('socket closed')), isFalse);
+      expect(
+          isPermanentAuthorizationError(Exception('socket closed')), isFalse);
     });
   });
 
@@ -50,7 +51,8 @@ void main() {
     });
 
     test('a non-HTTP error stays retryable', () {
-      expect(isPermanentSubscriptionError(Exception('connection reset')), isFalse);
+      expect(
+          isPermanentSubscriptionError(Exception('connection reset')), isFalse);
       expect(isPermanentSubscriptionError('offline'), isFalse);
     });
 

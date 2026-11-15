@@ -36,7 +36,8 @@ void main() {
       expect(params.toJson().containsKey('passwordConfirmation'), isFalse);
     });
 
-    test('a mismatched confirmation is sent as given, for the server to reject', () {
+    test('a mismatched confirmation is sent as given, for the server to reject',
+        () {
       const params = SignupParams(
         name: 'Ada',
         email: 'ada@example.test',
@@ -70,7 +71,8 @@ void main() {
         email: 'ada@example.test',
         password: 'correct-horse',
         passwordConfirmation: 'correct-horse',
-        deviceInfo: DeviceInfo(deviceName: 'Pixel 8', os: 'Android 14', browser: 'Chrome'),
+        deviceInfo: DeviceInfo(
+            deviceName: 'Pixel 8', os: 'Android 14', browser: 'Chrome'),
       );
 
       expect(params.toJson()['device_info'], <String, dynamic>{
@@ -91,7 +93,8 @@ void main() {
       expect(params.toJson().containsKey('device_info'), isFalse);
     });
 
-    test('an empty device info is omitted rather than sent as an empty object', () {
+    test('an empty device info is omitted rather than sent as an empty object',
+        () {
       const params = SignupParams(
         name: 'Ada',
         email: 'ada@example.test',
@@ -106,7 +109,8 @@ void main() {
 
   group('LoginParams serialisation', () {
     test('sends email and password, and no username', () {
-      const params = LoginParams(email: 'ada@example.test', password: 'correct-horse');
+      const params =
+          LoginParams(email: 'ada@example.test', password: 'correct-horse');
 
       expect(params.toJson(), <String, dynamic>{
         'email': 'ada@example.test',
@@ -136,7 +140,8 @@ void main() {
       // hard cast to Map threw a TypeError from inside the error path, so the client
       // crashed instead of reporting the failure it had been handed.
       final error = MoziaError.fromResponse(
-        respond('{"message":"Validation failed.","code":"VALIDATION_ERROR","errors":[]}'),
+        respond(
+            '{"message":"Validation failed.","code":"VALIDATION_ERROR","errors":[]}'),
       );
 
       expect(error.status, 422);
@@ -146,10 +151,12 @@ void main() {
 
     test('a populated errors map is read', () {
       final error = MoziaError.fromResponse(
-        respond('{"message":"Validation failed.","errors":{"email":["This email is already registered for this app."]}}'),
+        respond(
+            '{"message":"Validation failed.","errors":{"email":["This email is already registered for this app."]}}'),
       );
 
-      expect(error.errors!['email'], ['This email is already registered for this app.']);
+      expect(error.errors!['email'],
+          ['This email is already registered for this app.']);
     });
 
     test('a scalar error value is accepted rather than throwing', () {
@@ -161,7 +168,8 @@ void main() {
     });
 
     test('a missing errors key is fine', () {
-      final error = MoziaError.fromResponse(respond('{"message":"Server error"}'));
+      final error =
+          MoziaError.fromResponse(respond('{"message":"Server error"}'));
 
       expect(error.errors, isEmpty);
       expect(error.message, 'Server error');
@@ -180,7 +188,10 @@ void main() {
             'email_verified_at': null,
           },
           'session_token': 'mz_session_test',
-          'session': <String, dynamic>{'id': 9, 'expires_at': '2026-12-01T00:00:00.000Z'},
+          'session': <String, dynamic>{
+            'id': 9,
+            'expires_at': '2026-12-01T00:00:00.000Z'
+          },
         },
         'message': 'Account created successfully.',
       });

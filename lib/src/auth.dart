@@ -28,7 +28,8 @@ class AuthApi {
     return AuthResponse.fromJson(json);
   }
 
-  Future<LogoutResponse> logout(Object appId, {bool deleteInstallation = false}) async {
+  Future<LogoutResponse> logout(Object appId,
+      {bool deleteInstallation = false}) async {
     final json = await requestJson(
       config,
       appPath(appId, '/auth/logout'),
@@ -50,4 +51,3 @@ class AuthApi {
     return MeResponse.fromJson(json);
   }
 }
-

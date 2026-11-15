@@ -21,4 +21,3 @@ class FunctionsApi {
     return FunctionResponse.fromJson(json);
   }
 }
-
