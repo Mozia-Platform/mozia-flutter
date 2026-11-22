@@ -40,8 +40,15 @@ String appPath(Object appId, String path) {
 
 Uri moziaUri(MoziaConfig config, String path,
     [Map<String, String>? queryParameters]) {
+  // Joined, not resolved: `Uri.resolve('/api/...')` replaces the whole path, so a server
+  // mounted under a prefix (`https://host/mozia`) lost the prefix on every request.
   final baseUri = Uri.parse(config.baseUrl);
-  final resolved = baseUri.resolve(path);
+  final prefix = baseUri.path.endsWith('/')
+      ? baseUri.path.substring(0, baseUri.path.length - 1)
+      : baseUri.path;
+  final resolved = baseUri.replace(
+    path: '$prefix${path.startsWith('/') ? path : '/$path'}',
+  );
 
   if (queryParameters == null || queryParameters.isEmpty) {
     return resolved;

@@ -1,4 +1,6 @@
 import 'package:mozia_flutter/mozia_flutter.dart';
+// Internal helpers: deliberately not exported from the public barrel.
+import 'package:mozia_flutter/src/client.dart' show appPath, moziaUri;
 import 'package:test/test.dart';
 
 void main() {
@@ -17,6 +19,47 @@ void main() {
     test('builds an app-scoped API path', () {
       expect(appPath(12, '/records'), '/api/apps/12/records');
       expect(appPath('my-app', '/auth/login'), '/api/apps/my-app/auth/login');
+    });
+  });
+
+  group('moziaUri', () {
+    test('keeps a path prefix in serverURL', () {
+      const config = MoziaConfig(
+        serverURL: 'https://example.com/mozia/',
+        appKey: 'test-key',
+      );
+
+      expect(
+        moziaUri(config, appPath(3, '/records')).toString(),
+        'https://example.com/mozia/api/apps/3/records',
+      );
+    });
+
+    test('works without a path prefix', () {
+      const config = MoziaConfig(
+        serverURL: 'http://127.0.0.1:8000',
+        appKey: 'test-key',
+      );
+
+      expect(
+        moziaUri(config, '/api/apps/1/files', {'limit': '5'}).toString(),
+        'http://127.0.0.1:8000/api/apps/1/files?limit=5',
+      );
+    });
+
+    test('encodes reserved and non-ASCII query values', () {
+      const config = MoziaConfig(
+        serverURL: 'https://example.com/base',
+        appKey: 'test-key',
+      );
+
+      final uri = moziaUri(config, '/api/apps/1/collections/2/records', {
+        'where': '{"title":"مرحبا & a=b?#"}',
+      });
+
+      expect(uri.path, '/base/api/apps/1/collections/2/records');
+      expect(uri.queryParameters['where'], '{"title":"مرحبا & a=b?#"}');
+      expect(uri.query, isNot(contains('&a=b')));
     });
   });
 
