@@ -1,128 +1,15 @@
-// Deterministic realtime tests over a LOCAL fake transport: a dart:io HTTP server
-// standing in for Core's realtime endpoints, and a dart:io WebSocket speaking the few
-// Pusher frames this client needs. No Core, no token, no external service -- these run
-// in ordinary CI.
+// Deterministic realtime tests over a LOCAL fake transport (test/support/fake_realtime.dart):
+// a dart:io HTTP server standing in for Core's realtime endpoints, and a dart:io
+// WebSocket speaking the Pusher frames this client needs. No Core, no token, no external
+// service -- these run in ordinary CI.
 //
-// What they do NOT prove: that a real Reverb server behaves this way. That remains
-// unverified and is reported separately.
+// What they do NOT prove: that a real Reverb server behaves this way. test/live does.
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:mozia_flutter/mozia_flutter.dart';
 import 'package:test/test.dart';
 
-class FakeRealtime {
-  FakeRealtime._(this._http, this.port);
-
-  final HttpServer _http;
-  final int port;
-  WebSocket? socket;
-  final List<String> received = <String>[];
-  final _socketReady = Completer<WebSocket>();
-
-  Future<WebSocket> get connected => _socketReady.future;
-
-  static Future<FakeRealtime> start({
-    bool refuseSubscribe = false,
-    bool establish = true,
-  }) async {
-    final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final fake = FakeRealtime._(http, http.port);
-
-    http.listen((HttpRequest request) async {
-      if (WebSocketTransformer.isUpgradeRequest(request)) {
-        final ws = await WebSocketTransformer.upgrade(request);
-        fake.socket = ws;
-        if (establish) {
-          ws.add(jsonEncode(<String, dynamic>{
-            'event': 'pusher:connection_established',
-            'data': jsonEncode(<String, dynamic>{'socket_id': '1234.5678'}),
-          }));
-        }
-        ws.listen(
-          (Object? frame) => fake.received.add(frame.toString()),
-          onDone: () {},
-          onError: (Object _) {},
-        );
-        if (!fake._socketReady.isCompleted) fake._socketReady.complete(ws);
-        return;
-      }
-
-      final path = request.uri.path;
-      request.response.headers.contentType = ContentType.json;
-
-      if (path.endsWith('/realtime/subscribe')) {
-        if (refuseSubscribe) {
-          request.response.statusCode = 403;
-          request.response.write(jsonEncode(<String, dynamic>{
-            'success': false,
-            'message': 'Forbidden.',
-          }));
-        } else {
-          request.response.write(jsonEncode(<String, dynamic>{
-            'success': true,
-            'data': <String, dynamic>{
-              'subscription_id': 'sub-1',
-              'channel': 'private-app.1.collection.1',
-              'collection': 'notes',
-            },
-          }));
-        }
-      } else if (path.endsWith('/broadcasting/auth')) {
-        request.response.write(jsonEncode(<String, dynamic>{
-          'auth': 'mozia:signature',
-        }));
-      } else {
-        request.response.statusCode = 404;
-        request.response
-            .write(jsonEncode(<String, dynamic>{'message': 'not found'}));
-      }
-      await request.response.close();
-    });
-
-    return fake;
-  }
-
-  MoziaConfig get config => MoziaConfig(
-        serverURL: 'http://127.0.0.1:$port',
-        appKey: 'mz_test_key',
-        reverbKey: 'mozia',
-        reverbHost: '127.0.0.1',
-        reverbPort: port,
-        reverbSecure: false,
-      );
-
-  void emitRecordEvent({String type = 'record.created', int id = 1}) {
-    socket?.add(jsonEncode(<String, dynamic>{
-      'event': type,
-      'data': <String, dynamic>{
-        'subscription_id': 'sub-1',
-        'type': type,
-        'collection_id': 1,
-        'record': <String, dynamic>{
-          'id': id,
-          'data': <String, dynamic>{'title': 'row $id'},
-          'created_at': '2026-01-01T00:00:00.000Z',
-          'updated_at': '2026-01-01T00:00:00.000Z',
-        },
-        'timestamp': '2026-01-01T00:00:00.000Z',
-      },
-    }));
-  }
-
-  void emitSocketError() {
-    socket?.add(jsonEncode(<String, dynamic>{
-      'event': 'pusher:error',
-      'data': <String, dynamic>{'message': 'boom', 'code': 'TEST'},
-    }));
-  }
-
-  Future<void> stop() async {
-    await socket?.close();
-    await _http.close(force: true);
-  }
-}
+import 'support/fake_realtime.dart';
 
 Future<List<Object>> escaped(Future<void> Function() body) async {
   final errors = <Object>[];

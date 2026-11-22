@@ -7,7 +7,9 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'client.dart';
 import 'live_query_errors.dart';
+import 'realtime_timing.dart';
 import 'types.dart';
+import 'version.dart';
 
 typedef MoziaLiveQueryRecordCallback = void Function(MoziaRecord record);
 typedef MoziaLiveQueryStatusCallback = void Function();
@@ -83,6 +85,22 @@ class MoziaLiveQuerySubscription {
   }
 }
 
+/// Live queries over Core's realtime API and a Pusher-protocol transport (Reverb).
+///
+/// [MoziaConfig.reverbKey], [MoziaConfig.reverbHost] and [MoziaConfig.reverbPort] must be
+/// set to the deployment's `REVERB_APP_KEY`, the host clients reach Reverb on, and its
+/// port; there are no defaults, and [subscribe] fails with `REALTIME_NOT_CONFIGURED`
+/// without them. TLS follows [MoziaConfig.reverbSecure], or the scheme of `serverURL`.
+///
+/// Failures are [MoziaError]s. Status 0 means decided by the client or the transport:
+/// `REALTIME_NOT_CONFIGURED`, `REALTIME_TRANSPORT_UNAVAILABLE` (socket unreachable or
+/// dropped), `REALTIME_TRANSPORT_ERROR` (a `pusher:error`, e.g. 4009 for a refused
+/// channel), `REALTIME_TIMEOUT` (no channel acknowledgement) and
+/// `REALTIME_SUBSCRIPTION_EXPIRED` (the server dropped the subscription; it is restored
+/// automatically, and events in between are lost). Anything else is Core's answer, for
+/// example 503 `REALTIME_UNAVAILABLE` on a deployment with no broadcast transport.
+///
+/// Delivery is best effort and at most once; there is no replay.
 class LiveQueryApi {
   const LiveQueryApi(this.config);
 
@@ -104,6 +122,8 @@ class LiveQueryApi {
     MoziaLiveQueryStatusCallback? onDisconnected,
     MoziaLiveQueryErrorCallback? onError,
   }) async {
+    _requireRealtimeConfig(config);
+
     final connection = _connections.putIfAbsent(
       _connectionKey(config, appId),
       () => _MoziaRealtimeConnection(
@@ -145,6 +165,8 @@ class _MoziaRealtimeConnection {
   final Map<String, _LiveQueryRegistration> _subscriptions =
       <String, _LiveQueryRegistration>{};
   final Set<String> _subscribedChannels = <String>{};
+  final Map<String, Completer<void>> _pendingChannels =
+      <String, Completer<void>>{};
 
   WebSocketChannel? _websocket;
   StreamSubscription<dynamic>? _socketSubscription;
@@ -155,6 +177,8 @@ class _MoziaRealtimeConnection {
   bool _connected = false;
   bool _disposed = false;
   bool _reconnecting = false;
+  bool _restoring = false;
+  bool _serverSubscribed = false;
   int _reconnectAttempts = 0;
 
   Future<MoziaLiveQuerySubscription> addSubscription({
@@ -169,13 +193,23 @@ class _MoziaRealtimeConnection {
     required MoziaLiveQueryStatusCallback? onDisconnected,
     required MoziaLiveQueryErrorCallback? onError,
   }) async {
-    await _ensureConnected();
+    final LiveQuerySubscribeResponse response;
 
-    final response = await _subscribeOnServer(
-      collection: collection,
-      where: where,
-      order: order,
-    );
+    try {
+      await _ensureConnected();
+
+      response = await _subscribeOnServer(
+        collection: collection,
+        where: where,
+        order: order,
+      );
+    } catch (_) {
+      // Nothing was registered. Without this a refused subscribe left the socket open
+      // and its heartbeat timer running for the life of the process, held by a
+      // connection no caller has a handle to.
+      await _disposeIfIdle();
+      rethrow;
+    }
 
     final localId = _localSubscriptionId();
     final registration = _LiveQueryRegistration(
@@ -201,7 +235,14 @@ class _MoziaRealtimeConnection {
       registration.onConnected?.call();
     }
 
-    await _subscribeChannel(response.data.channel);
+    try {
+      await _subscribeChannel(response.data.channel);
+    } catch (_) {
+      // The caller gets the failure from this Future; release what was created for it.
+      await removeSubscription(localId);
+      rethrow;
+    }
+
     registration.onSubscribed?.call();
 
     return MoziaLiveQuerySubscription(
@@ -275,9 +316,14 @@ class _MoziaRealtimeConnection {
       _socketSubscription = _websocket!.stream.listen(
         _handleSocketMessage,
         onError: (Object error, StackTrace stackTrace) {
-          _notifyError(error, stackTrace);
+          final typed = MoziaError(
+            message: 'Realtime transport is unreachable: $error',
+            status: 0,
+            code: 'REALTIME_TRANSPORT_UNAVAILABLE',
+          );
+          _notifyError(typed, stackTrace);
           if (!completer.isCompleted) {
-            completer.completeError(error, stackTrace);
+            completer.completeError(typed, stackTrace);
           }
         },
         onDone: () {
@@ -286,15 +332,22 @@ class _MoziaRealtimeConnection {
           _connected = false;
           _socketId = null;
           _subscribedChannels.clear();
+          _failPendingChannels(MoziaError(
+            message: 'Realtime socket closed before the channel was confirmed.',
+            status: 0,
+            code: 'REALTIME_TRANSPORT_UNAVAILABLE',
+          ));
 
           for (final registration in _subscriptions.values) {
             registration.onDisconnected?.call();
           }
 
           if (!completer.isCompleted) {
-            completer.completeError(
-              StateError('Realtime socket closed before connecting.'),
-            );
+            completer.completeError(MoziaError(
+              message: 'Realtime socket closed before connecting.',
+              status: 0,
+              code: 'REALTIME_TRANSPORT_UNAVAILABLE',
+            ));
           }
 
           _connectCompleter = null;
@@ -360,15 +413,36 @@ class _MoziaRealtimeConnection {
         return;
       }
 
+      if (event == 'pusher_internal:subscription_succeeded') {
+        final channel = envelope['channel']?.toString();
+        final pending = _pendingChannels[channel];
+        if (pending != null && !pending.isCompleted) {
+          pending.complete();
+        }
+        return;
+      }
+
       if (event == 'pusher:error') {
-        _notifyError(
-          MoziaError(
-            message: data['message']?.toString() ?? 'Realtime socket error',
-            status: 500,
-            code: data['code']?.toString(),
-          ),
-          null,
+        // Status 0: this is the transport talking, not an HTTP response. The Pusher code
+        // (4001 unknown app key, 4009 unauthorized channel, ...) is kept in the message.
+        final pusherCode = data['code']?.toString();
+        final error = MoziaError(
+          message: '${data['message']?.toString() ?? 'Realtime socket error'}'
+              '${pusherCode == null ? '' : ' (Pusher error $pusherCode)'}',
+          status: 0,
+          code: 'REALTIME_TRANSPORT_ERROR',
         );
+
+        // Before the connection is established, the error belongs to whoever is
+        // connecting; while a channel is awaiting its acknowledgement, to that
+        // subscribe. Neither is a failure of the subscriptions already running.
+        if (!(_connectCompleter?.isCompleted ?? true)) {
+          _connectCompleter!.completeError(error);
+        } else if (_pendingChannels.isNotEmpty) {
+          _failPendingChannels(error);
+        } else {
+          _notifyError(error, null);
+        }
         return;
       }
 
@@ -408,9 +482,13 @@ class _MoziaRealtimeConnection {
 
   Future<void> _startHeartbeat() async {
     _heartbeatTimer?.cancel();
-    _heartbeatTimer = Timer.periodic(const Duration(seconds: 60), (_) async {
+    _heartbeatTimer = Timer.periodic(realtimeHeartbeatInterval, (_) async {
+      if (_restoring || _disposed || !_connected) {
+        return;
+      }
+
       try {
-        await requestJson(
+        final response = await requestJson(
           config,
           appPath(appId, '/realtime/heartbeat'),
           method: 'POST',
@@ -418,6 +496,24 @@ class _MoziaRealtimeConnection {
             'X-Connection-Id': connectionId,
           },
         );
+
+        // 200 with `active: false`: the server already dropped this connection's
+        // subscriptions (a heartbeat was missed for longer than the 120 s TTL, e.g. while
+        // the app was suspended). The socket is still up, so nothing else would notice;
+        // events would simply stop. Report it and subscribe again.
+        final body = response['data'];
+        if (body is Map && body['active'] == false && !_restoring) {
+          _notifyError(
+            MoziaError(
+              message: 'The realtime subscription expired on the server and is '
+                  'being restored; events in between were not delivered.',
+              status: 0,
+              code: 'REALTIME_SUBSCRIPTION_EXPIRED',
+            ),
+            null,
+          );
+          await _restoreSubscriptions();
+        }
       } catch (error, stackTrace) {
         _notifyError(error, stackTrace);
         if (_isPermanentAuthorizationError(error)) {
@@ -446,12 +542,17 @@ class _MoziaRealtimeConnection {
       },
     );
 
+    _serverSubscribed = true;
     return LiveQuerySubscribeResponse.fromJson(json);
   }
 
   Future<void> _subscribeChannel(String channel) async {
     if (_socketId == null || _subscribedChannels.contains(channel)) {
       return;
+    }
+
+    if (_pendingChannels[channel] case final pending?) {
+      return pending.future;
     }
 
     final auth = await requestJson(
@@ -467,19 +568,67 @@ class _MoziaRealtimeConnection {
       },
     );
 
-    _send(<String, dynamic>{
-      'event': 'pusher:subscribe',
-      'data': <String, dynamic>{
-        'auth': auth['auth'],
-        'channel': channel,
-      },
-    });
+    // Resolved by `pusher_internal:subscription_succeeded` for this channel. Until then
+    // the transport has not attached the socket to the channel, and an event published
+    // in between is lost -- so the subscription is not reported as ready before it.
+    final acknowledged = Completer<void>();
+    _pendingChannels[channel] = acknowledged;
+
+    try {
+      _send(<String, dynamic>{
+        'event': 'pusher:subscribe',
+        'data': <String, dynamic>{
+          'auth': auth['auth'],
+          'channel': channel,
+        },
+      });
+
+      await acknowledged.future.timeout(
+        realtimeSubscribeTimeout,
+        onTimeout: () => throw MoziaError(
+          message: 'The realtime transport did not confirm the channel within '
+              '${realtimeSubscribeTimeout.inMilliseconds} ms.',
+          status: 0,
+          code: 'REALTIME_TIMEOUT',
+        ),
+      );
+    } finally {
+      if (identical(_pendingChannels[channel], acknowledged)) {
+        _pendingChannels.remove(channel);
+      }
+    }
 
     _subscribedChannels.add(channel);
   }
 
+  void _failPendingChannels(MoziaError error) {
+    for (final pending in _pendingChannels.values.toList()) {
+      if (!pending.isCompleted) {
+        pending.completeError(error);
+      }
+    }
+  }
+
   Future<void> _restoreSubscriptions() async {
     _reconnecting = false;
+    _restoring = true;
+
+    try {
+      await _restoreSubscriptionsOnce();
+    } finally {
+      _restoring = false;
+    }
+  }
+
+  Future<void> _restoreSubscriptionsOnce() async {
+    // After a reconnect the new socket holds no channel; after an expiry on a live
+    // socket the old channels are still attached and will never carry anything again.
+    for (final channel in _subscribedChannels) {
+      _send(<String, dynamic>{
+        'event': 'pusher:unsubscribe',
+        'data': <String, dynamic>{'channel': channel},
+      });
+    }
     _subscribedChannels.clear();
 
     try {
@@ -550,7 +699,16 @@ class _MoziaRealtimeConnection {
         .toSet();
 
     for (final channel in channels) {
-      await _subscribeChannel(channel);
+      try {
+        await _subscribeChannel(channel);
+      } catch (error, stackTrace) {
+        for (final registration in _subscriptions.values) {
+          if (registration.channel == channel) {
+            _notifyRegistrationError(registration, error, stackTrace);
+          }
+        }
+        transientFailure = true;
+      }
     }
 
     for (final registration in _subscriptions.values) {
@@ -662,23 +820,37 @@ class _MoziaRealtimeConnection {
     onEmpty();
   }
 
+  Future<void> _disposeIfIdle() async {
+    if (_subscriptions.isEmpty && !_disposed) {
+      await _dispose();
+      onEmpty();
+    }
+  }
+
   Future<void> _dispose() async {
     _disposed = true;
     _connected = false;
     _heartbeatTimer?.cancel();
     _reconnectTimer?.cancel();
+    _failPendingChannels(MoziaError(
+      message: 'Realtime connection closed.',
+      status: 0,
+      code: 'REALTIME_TRANSPORT_UNAVAILABLE',
+    ));
 
-    try {
-      await requestJson(
-        config,
-        appPath(appId, '/realtime/disconnect'),
-        method: 'POST',
-        headers: <String, String>{
-          'X-Connection-Id': connectionId,
-        },
-      );
-    } catch (_) {
-      // Best effort teardown.
+    if (_serverSubscribed) {
+      try {
+        await requestJson(
+          config,
+          appPath(appId, '/realtime/disconnect'),
+          method: 'POST',
+          headers: <String, String>{
+            'X-Connection-Id': connectionId,
+          },
+        );
+      } catch (_) {
+        // Best effort teardown.
+      }
     }
 
     if (_socketSubscription != null) {
@@ -772,22 +944,39 @@ String _localSubscriptionId() {
   return 'sub-${DateTime.now().microsecondsSinceEpoch}-${random.nextInt(1 << 32)}';
 }
 
+/// Realtime needs the deployment's Reverb key, host and port. There are no defaults:
+/// the previous ones (key `mozia`, port 6001) matched no real Reverb deployment, so a
+/// client that omitted them dialled a socket that could never work.
+void _requireRealtimeConfig(MoziaConfig config) {
+  final missing = <String>[
+    if (config.reverbKey == null || config.reverbKey!.isEmpty) 'reverbKey',
+    if (config.reverbHost == null || config.reverbHost!.isEmpty) 'reverbHost',
+    if (config.reverbPort == null) 'reverbPort',
+  ];
+
+  if (missing.isNotEmpty) {
+    throw MoziaError(
+      message: 'Realtime is not configured: set ${missing.join(', ')} in '
+          'MoziaConfig to your deployment\'s Reverb settings.',
+      status: 0,
+      code: 'REALTIME_NOT_CONFIGURED',
+    );
+  }
+}
+
 Uri _webSocketUri(MoziaConfig config) {
-  final baseUri = Uri.parse(config.baseUrl);
-  final secure = config.reverbSecure ?? baseUri.scheme == 'https';
-  final host = config.reverbHost ?? baseUri.host;
-  final port = config.reverbPort ?? (secure ? 443 : 6001);
-  final key = config.reverbKey ?? 'mozia';
+  final secure =
+      config.reverbSecure ?? Uri.parse(config.baseUrl).scheme == 'https';
 
   return Uri(
     scheme: secure ? 'wss' : 'ws',
-    host: host,
-    port: port,
-    path: '/app/$key',
+    host: config.reverbHost,
+    port: config.reverbPort,
+    path: '/app/${config.reverbKey}',
     queryParameters: const <String, String>{
       'protocol': '7',
       'client': 'dart',
-      'version': '0.1.0',
+      'version': moziaFlutterVersion,
       'flash': 'false',
     },
   );
