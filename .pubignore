@@ -7,7 +7,9 @@ build/
 pubspec.lock
 .DS_Store
 
-# CI and local run outputs that must never ship in the package archive.
+# CI tooling, and CI and local run outputs, that must never ship in the package archive.
+tool/
+ci-results/
 test-results/
 coverage/
 *.log
