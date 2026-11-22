@@ -1,142 +1,173 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mozia-wordmark-panel.png">
-    <img src=".github/assets/mozia-wordmark.png" alt="Mozia" width="320">
-  </picture>
-</p>
+# mozia_flutter
 
-<p align="center">
-  <strong>Your Backend. Your Database. Your Hosting.</strong>
-</p>
+The Dart and Flutter client for Mozia Core 1.0: app-user auth, records with queries and ACLs,
+files, and realtime live queries over Laravel Reverb.
 
-<p align="center">The Dart and Flutter client for Mozia — auth, records, files, push, functions and live queries.</p>
-
----
-
-> **Availability.** **Not on pub.dev.** `flutter pub add mozia_flutter` will not resolve.
-
-Mozia Flutter SDK for MBaaS. It mirrors the existing Mozia JS, Android, and iOS SDK surface as a thin wrapper around the Mozia API.
+It is pure Dart (no platform channels or native code) and talks to Core's REST API and its
+Pusher-protocol WebSocket. Version 0.2.0 was verified against Mozia Core 1.0.0 on
+PostgreSQL 16 with Reverb.
 
 ## Installation
 
 ```yaml
 dependencies:
-  mozia_flutter:
-    path: ../MoziaPackages/mozia-flutter
+  mozia_flutter: ^0.2.0
 ```
 
-Or publish/use it normally once packaged:
+or `dart pub add mozia_flutter` (`flutter pub add mozia_flutter` in a Flutter app).
+Requires Dart 3.5 or later.
 
-```yaml
-dependencies:
-  mozia_flutter: ^0.1.0
-```
-
-## Quick Start
+## Quick start
 
 ```dart
 import 'package:mozia_flutter/mozia_flutter.dart';
 
 final mozia = Mozia(
   config: const MoziaConfig(
-    serverURL: 'https://your-mozia-server.com',
-    appKey: 'your-app-key',
+    serverURL: 'https://your-mozia-server.example',
+    appKey: 'your-client-key', // a public key type, never a server key
   ),
 );
 
 final auth = await mozia.auth.login(
   1,
-  const LoginParams(email: 'user@example.com', password: 'secret'),
+  const LoginParams(email: 'user@example.com', password: 'a-strong-password'),
 );
-
 final client = mozia.withSession(auth.data.sessionToken);
 
-final records = await client.records.query(
+final created = await client.records.create(1, 1, {'title': 'Hello'});
+await client.records.patch(1, 1, created.data.id, {'status': 'archived'});
+
+final page = await client.records.query(
   1,
   1,
-  const QueryParams(
-    where: {'status': 'active'},
-    limit: 10,
-    includeTotal: false,
-  ),
+  const QueryParams(where: {'status': 'archived'}, order: '-created_at', limit: 10),
 );
-
-await client.records.create(1, 1, {'title': 'Hello'});
-await client.records.patch(1, 1, 1, {'status': 'archived'});
-await client.functions.invoke(1, 'myFunction', params: {'foo': 'bar'});
-
-final subscription = await client.livequery.subscribe(
-  1,
-  'posts',
-  where: {'status': 'published'},
-  onConnected: () => print('realtime connected'),
-  onSubscribed: () => print('realtime subscribed'),
-  onDisconnected: () => print('realtime disconnected'),
-  onError: (error, stackTrace) => print('realtime error: $error'),
-  onEnter: (record) => print('created: ${record.id}'),
-  onUpdate: (record) => print('updated: ${record.id}'),
-  onLeave: (record) => print('deleted: ${record.id}'),
-);
-
-subscription.stream.listen((event) {
-  print('realtime event: ${event.type}');
-});
-
-await subscription.unsubscribe();
 ```
+
+A complete walkthrough is in [`example/example.dart`](example/example.dart).
+
+`serverURL` may include a path prefix (`https://example.com/mozia`); requests go to
+`<serverURL>/api/apps/<app>/...`.
 
 ## Key safety
 
-`appKey` in a client application must be a **public** key type — `javascript_key`,
-`client_key` or `dotnet_key`. Never ship a secret key (`rest_api_key`, `master_key`,
-`webhook_key`, `file_key`): a key compiled into an app or served in a bundle can be read
-from it, and secret keys carry write access to every record in the app.
+`appKey` in a client application must be a **public** key type: `client_key`,
+`javascript_key` or `dotnet_key`. Never ship a server key (`rest_api_key`, `master_key`,
+`webhook_key`, `file_key`). A key compiled into an app can be read from it, and server keys
+carry write access to every record in the app. This SDK never sends a server-key header.
 
-A public key authorizes analytics and payment intents, and reads plus realtime subscriptions
-**only on collections that have been opened to public keys**. It can also list the collections it
-is allowed to see. Nothing is open by default: a collection that has not been
-granted `public_key_permissions.read` answers 404, the same answer it gives for a collection that
-does not exist.
+A public key authorizes reads and realtime subscriptions **only on collections that have been
+opened to public keys**. Nothing is open by default: a collection that has not been granted
+`public_key_permissions.read` answers 404, the same answer it gives for a collection that does
+not exist.
 
-**Record writes and file uploads require an app-user session token** — sign the user in, then use
-the session client — and those collections need `app_user_permissions` too. The server applies the
-record ACL on top of both.
-
-Grant access with `mozia collections permissions --app <id> --collection <id> --public-read`
-(or `--app-user create,read`), or a `PUT /api/apps/{app}/collections/{id}` using a server-side key.
+**Record writes and file uploads require an app-user session token.** Sign the user in, then
+use the session client from `withSession(...)`. Those collections need `app_user_permissions`
+too, and Core applies the record or file ACL on top of both.
 
 ## API
 
 - `auth`: `signup`, `login`, `logout`, `me`
-- `records`: `query`, `get`, `create`, `update`, `patch`, `delete`
-- `files`: `list`, `upload`, `uploadBytes`, `downloadBytes`, `getUrl` (deprecated), `delete`
-
-Browser and mobile file operations require an authenticated app-user client created with `withSession(...)`. Public client keys alone cannot list or access files. Trusted server-side keys retain capability-scoped app-wide access.
-- `push`: `send`, `register`
-- `functions`: `invoke`
+- `records`: `query`, `get`, `create`, `update`, `patch`, `delete` (optional `acl` on writes)
+- `files`: `list`, `upload`, `uploadBytes` (optional `acl`; 50 MiB maximum), `downloadBytes`,
+  `delete`, `getUrl` (deprecated: a bare URL carries no credentials)
 - `livequery`: `subscribe`
+- `push`: `send`, `register`, and `functions`: `invoke`. These are **deprecated and always
+  fail**; see below.
 
-## Live Query
+`QueryParams` supports `where` (Core's JSON filter: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`,
+`$lte`, `$in`, `$nin`, `$regex`, `$exists`, `$or`, `$and`), `order` (`field` or `-field`),
+`limit`, `skip`, `cursor` and `cursorDirection` for keyset pagination (`meta.nextCursor` /
+`meta.prevCursor`, one ordering field), and `includeTotal: false` to skip the count.
 
-The Flutter SDK now follows the JS SDK's realtime model:
-- REST subscribe/unsubscribe against Mozia realtime endpoints
-- WebSocket connection using the Reverb/Pusher protocol
-- private channel auth through the app-scoped `/api/apps/{app}/broadcasting/auth` endpoint
-- live event delivery on `record.created`, `record.updated`, and `record.deleted`
-- periodic TTL heartbeat to keep the server-side realtime subscription alive
-- automatic reconnect with server-side subscription restore
-- multiple collection subscriptions over one shared socket per app/config
-- permanent authorization failures stop reconnect attempts
+## Errors
 
-If needed, you can override the websocket connection details in `MoziaConfig`:
+Every failure is a `MoziaError`:
+
+| Field | Meaning |
+|---|---|
+| `status` | The HTTP status, or `0` when the SDK or the realtime transport decided and no HTTP response is involved |
+| `code` | Core's code (`VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMIT`, `PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...) or an SDK code such as `CLIENT_UNSUPPORTED` |
+| `message` | Human-readable; never null |
+| `errors` | Field validation errors (`{field: [messages]}`) |
+| `retryAfter` | The `Retry-After` delay sent with 429 |
+
+## Push and Cloud Functions are not available to client SDKs
+
+In Mozia Core 1.0, push (`/push/send`), push installations and Cloud Functions are served only
+to a server key or a dashboard session, and Core answers 501 `PUSH_UNAVAILABLE` / 503
+`CLOUD_CODE_DISABLED` even then. A client must never hold a server key, so `push.send`,
+`push.register` and `functions.invoke` are deprecated and fail immediately, **without sending a
+request**, with `MoziaError(code: 'CLIENT_UNSUPPORTED', status: 0)`. Call those features from
+your own server.
+
+## Live queries
+
+Realtime is **Beta** in Mozia Core 1.0: delivery is best effort and at most once, and there is
+no replay. It needs a Pusher-protocol transport (Laravel Reverb) on the deployment. Set the
+Reverb connection explicitly. There are no defaults, and `subscribe` fails with
+`REALTIME_NOT_CONFIGURED` without them:
 
 ```dart
-const MoziaConfig(
-  serverURL: 'https://your-mozia-server.com',
-  appKey: 'your-app-key',
-  reverbKey: 'mozia',
-  reverbHost: 'realtime.your-mozia-server.com',
+const config = MoziaConfig(
+  serverURL: 'https://your-mozia-server.example',
+  appKey: 'your-client-key',
+  reverbKey: 'your-reverb-app-key', // REVERB_APP_KEY
+  reverbHost: 'realtime.your-mozia-server.example',
   reverbPort: 443,
-  reverbSecure: true,
-)
+  reverbSecure: true, // defaults to the serverURL scheme
+);
+
+final subscription = await Mozia(config: config)
+    .withSession(sessionToken)
+    .livequery
+    .subscribe(
+      1,
+      'posts',
+      where: {'status': 'published'},
+      onEnter: (record) => print('created: ${record.id}'),
+      onUpdate: (record) => print('updated: ${record.id}'),
+      onLeave: (record) => print('removed or deleted: ${record.id}'),
+      onError: (error, _) => print('realtime: $error'),
+    );
+
+subscription.stream.listen((event) => print(event.type));
+await subscription.unsubscribe();
 ```
+
+`subscribe` resolves once Core has registered the subscription and Reverb has confirmed the
+channel. The events are `record.created`, `record.updated`, `record.deleted` and
+`record.removed`; the last means the record stopped matching the query or stopped being
+visible to the subscriber.
+
+How it works: the client opens `ws(s)://host:port/app/<key>?protocol=7`, registers the
+subscription with `POST /api/apps/{app}/realtime/subscribe`, authorizes the private channel
+that Core returns through `/api/apps/{app}/broadcasting/auth`, and sends a heartbeat every 60
+seconds (Core expires a connection after 120 seconds without one). All subscriptions for the
+same app and credentials share one socket. After a dropped socket the client reconnects with
+backoff and subscribes again. A subscription the server expired is restored the same way and
+reported as `REALTIME_SUBSCRIPTION_EXPIRED`. Events published while disconnected are lost. A
+401 or 403 stops the connection for good.
+
+Errors with `status: 0` come from the client or the transport: `REALTIME_NOT_CONFIGURED`,
+`REALTIME_TRANSPORT_UNAVAILABLE` (socket unreachable or dropped), `REALTIME_TRANSPORT_ERROR`
+(a Pusher error, such as 4001 for an unknown `reverbKey`), `REALTIME_TIMEOUT` and
+`REALTIME_SUBSCRIPTION_EXPIRED`. Core's own refusals keep their HTTP status: 404 for a
+collection the caller may not read, 401 for a bad session, and 503 `REALTIME_UNAVAILABLE` on
+a deployment without a broadcast transport.
+
+## Development
+
+```sh
+dart format --output=none --set-exit-if-changed .
+flutter analyze --fatal-infos
+flutter test                       # offline; the live suite is skipped
+```
+
+`test/live` runs against a real Core when `MOZIA_LIVE_PROVISION` points at a provisioned app.
+See the header of `test/live/core_integration_live_test.dart`.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

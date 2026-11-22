@@ -5,9 +5,22 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 
 ## [0.2.0] — unreleased
 
-**Not published.**
+**Not published.** Verified against Mozia Core 1.0.0 (PostgreSQL 16, Reverb).
 
 ### Breaking
+
+- **Push and Cloud Functions fail locally.** `push.send`, `push.register` and
+  `functions.invoke` are deprecated and throw `MoziaError(code: 'CLIENT_UNSUPPORTED', status: 0)`
+  without sending a request. Core 1.0 serves those routes only to a server key (and answers
+  501/503 even then); with a client key they always returned 401.
+- **Realtime needs explicit Reverb settings.** `reverbKey`, `reverbHost` and `reverbPort` have no
+  defaults any more (the old key `mozia` and port 6001 matched no Reverb deployment);
+  `subscribe` fails with `REALTIME_NOT_CONFIGURED` without them.
+- **The public barrel exports only `Mozia` from `client.dart`.** The HTTP helpers (`appPath`,
+  `moziaUri`, `moziaHeaders`, `requestJson`, `requestNoContent`, `decodeResponse`) are internal.
+- Realtime and transport failures are `MoziaError`s with `status: 0`; a `pusher:error` is no
+  longer reported as a synthetic 500.
+- Dart SDK lower bound raised to 3.5.0, the lowest version CI runs.
 
 - **Signup now sends the payload the server actually validates.** `SignupParams` changes from
   `{email?, username?, password, data?}` to `{name, email, password, passwordConfirmation,
@@ -30,9 +43,25 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
   subscriber — previously indistinguishable from silence.
 - Optional named `acl` on `records.create`, `records.update` and `records.patch`. Without it a
   record created through an app-user session is owner-scoped and invisible to everyone else.
-- `files.download`, which carries the configured app key and session.
+- `files.downloadBytes`, which carries the configured app key and session.
+- `MoziaError.retryAfter` from `Retry-After` (Core's 429 `RATE_LIMIT`).
+- Optional `acl` on `files.upload` / `files.uploadBytes`, and a local 50 MiB limit
+  (`FilesApi.maxUploadBytes`, Core's) that fails with `PAYLOAD_TOO_LARGE` before any request.
+- `example/example.dart`, NOTICE, and package topics.
 
 ### Fixed
+
+- **`subscribe` waits for Reverb to confirm the channel** (`pusher_internal:subscription_succeeded`)
+  before resolving, so an event written right after it is not lost. A refused channel or no
+  confirmation fails the call (`REALTIME_TRANSPORT_ERROR` / `REALTIME_TIMEOUT`).
+- **A refused subscribe no longer leaks the socket** and its heartbeat timer.
+- **An expired server-side subscription is restored.** Heartbeat `active: false` used to be
+  ignored, so events silently stopped; it is now reported as `REALTIME_SUBSCRIPTION_EXPIRED`
+  and the subscriptions are registered again.
+- The WebSocket URL sends the package version instead of a hard-coded `0.1.0`.
+- **A `serverURL` with a path prefix** (`https://host/mozia`) no longer loses the prefix.
+- **Decoding an error never throws.** A non-string `message`/`code`, or a 2xx body that is not
+  JSON (now `INVALID_RESPONSE`), crashed inside the error path.
 
 - **A denied subscription no longer retries forever.** 404 — the answer the server gives for a
   collection the caller may not reach — was classified as transient, so an un-granted collection
