@@ -123,7 +123,8 @@ jobs:
             status=${PIPESTATUS[0]}
             [ $status -eq 0 ] || exit $status
             grep -q "Package has 0 warnings." ~/ci-results/publish-dry-run.txt
-            if grep -E "test-results|ci-results|\.env|tool/" ~/ci-results/publish-dry-run.txt; then
+            # pub prints the archive as a tree ("├── tool"); match top-level entries.
+            if grep -E "── (tool|test-results|ci-results|\.env[^ ]*)( |$)" ~/ci-results/publish-dry-run.txt; then
               echo "CI output or tooling is in the package archive"; exit 1
             fi
       - store_artifacts:
