@@ -43,6 +43,17 @@ void main() {
       expect(error.code, 'SERVER_ERROR');
     });
 
+    test('a code-less 500 (Core\'s generic Server Error) is a typed error', () {
+      final error = MoziaError.fromResponse(
+        http.Response('{"message":"Server Error"}', 500),
+      );
+
+      expect(error.status, 500);
+      expect(error.message, 'Server Error');
+      expect(error.code, isNull);
+      expect(error.errors, isEmpty);
+    });
+
     test('a non-JSON body (an HTML error page) is still a typed error', () {
       final error = MoziaError.fromResponse(
         http.Response('<html><body>Bad Gateway</body></html>', 502),

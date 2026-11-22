@@ -69,14 +69,14 @@ jobs:
           name: Analyze
           command: flutter analyze --fatal-infos --fatal-warnings
       - run:
-          name: Tests (JUnit; at least 79 passing, exactly 1 skip = the opt-in live suite)
+          name: Tests (JUnit; at least 88 passing, exactly 1 skip = the opt-in live suite)
           command: |
             set -uo pipefail
             mkdir -p ~/ci-results/junit
             flutter test --machine > ~/ci-results/tests.jsonl
             status=$?
             dart run tool/ci_junit.dart ~/ci-results/tests.jsonl \
-              ~/ci-results/junit/flutter-test.xml --min-passed 79 --skipped 1
+              ~/ci-results/junit/flutter-test.xml --min-passed 88 --skipped 1
             gate=$?
             [ $status -eq 0 ] || exit $status
             exit $gate

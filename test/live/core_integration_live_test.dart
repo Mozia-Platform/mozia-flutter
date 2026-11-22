@@ -345,6 +345,14 @@ void main() {
       );
     });
 
+    test('a non-numeric app id is refused locally', () async {
+      // Core binds {app} by numeric id and answers a code-less 500 for anything else.
+      await expectLater(
+        alice.records.query('not-an-id', notesId),
+        throwsA(_moziaError(status: 0, code: 'INVALID_ARGUMENT')),
+      );
+    });
+
     test('a missing record is 404 NOT_FOUND', () async {
       await expectLater(
         alice.records.get(appId, notesId, 999999999),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:mozia_flutter/mozia_flutter.dart';
 // Internal helpers: deliberately not exported from the public barrel.
 import 'package:mozia_flutter/src/client.dart' show appPath, moziaUri;
@@ -18,8 +20,21 @@ void main() {
   group('appPath', () {
     test('builds an app-scoped API path', () {
       expect(appPath(12, '/records'), '/api/apps/12/records');
-      expect(appPath('my-app', '/auth/login'), '/api/apps/my-app/auth/login');
+      expect(appPath('12', '/auth/login'), '/api/apps/12/auth/login');
     });
+
+    // Core binds {app} by numeric id; a non-numeric id reaches the database and answers
+    // 500 {"message":"Server Error"} with no code. Refused locally instead.
+    for (final bad in <Object>['my-app', '', '12a', '1/2', -1, 0, 1.5]) {
+      test('refuses the app id ${jsonEncode(bad.toString())} locally', () {
+        expect(
+          () => appPath(bad, '/records'),
+          throwsA(isA<MoziaError>()
+              .having((e) => e.code, 'code', 'INVALID_ARGUMENT')
+              .having((e) => e.status, 'status', 0)),
+        );
+      });
+    }
   });
 
   group('moziaUri', () {

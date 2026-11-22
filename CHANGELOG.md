@@ -44,7 +44,8 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 - Optional named `acl` on `records.create`, `records.update` and `records.patch`. Without it a
   record created through an app-user session is owner-scoped and invisible to everyone else.
 - `files.downloadBytes`, which carries the configured app key and session.
-- `MoziaError.retryAfter` from `Retry-After` (Core's 429 `RATE_LIMIT`).
+- `MoziaError.retryAfter` from `Retry-After` when the server sends one (Core 1.0's 429
+  `RATE_LIMIT` does not, so it is null there).
 - Optional `acl` on `files.upload` / `files.uploadBytes`, and a local 50 MiB limit
   (`FilesApi.maxUploadBytes`, Core's) that fails with `PAYLOAD_TOO_LARGE` before any request.
 - `example/example.dart`, NOTICE, and package topics.
@@ -60,6 +61,8 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
   and the subscriptions are registered again.
 - The WebSocket URL sends the package version instead of a hard-coded `0.1.0`.
 - **A `serverURL` with a path prefix** (`https://host/mozia`) no longer loses the prefix.
+- **A non-numeric app id is refused locally** (`INVALID_ARGUMENT`, status 0). Core binds `{app}`
+  by numeric id and answered such a request with a code-less 500.
 - **Decoding an error never throws.** A non-string `message`/`code`, or a 2xx body that is not
   JSON (now `INVALID_RESPONSE`), crashed inside the error path.
 

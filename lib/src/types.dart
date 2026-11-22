@@ -68,7 +68,8 @@ class MoziaError implements Exception {
   final String? code;
   final Map<String, List<String>>? errors;
 
-  /// How long the server asked the client to wait, from `Retry-After` (sent with 429).
+  /// How long the server asked the client to wait, from `Retry-After`. Null when the
+  /// response has none; Core 1.0 sends none with its 429 `RATE_LIMIT`.
   final Duration? retryAfter;
 
   factory MoziaError.fromResponse(http.Response response) {

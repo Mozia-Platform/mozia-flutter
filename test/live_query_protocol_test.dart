@@ -61,6 +61,21 @@ void main() {
       });
     }
 
+    test('a non-numeric app id fails locally, before any connection', () async {
+      final fake = await FakeRealtime.start();
+      addTearDown(fake.stop);
+
+      await expectLater(
+        Mozia(config: fake.config).livequery.subscribe('my-app', 'notes'),
+        throwsA(isA<MoziaError>()
+            .having((e) => e.code, 'code', 'INVALID_ARGUMENT')
+            .having((e) => e.status, 'status', 0)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(fake.upgrades, isEmpty);
+      expect(fake.requests, isEmpty);
+    });
+
     test('the socket URL carries the key, protocol 7 and the package version',
         () async {
       final fake = await FakeRealtime.start();

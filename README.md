@@ -91,7 +91,10 @@ Every failure is a `MoziaError`:
 | `code` | Core's code (`VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMIT`, `PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...) or an SDK code such as `CLIENT_UNSUPPORTED` |
 | `message` | Human-readable; never null |
 | `errors` | Field validation errors (`{field: [messages]}`) |
-| `retryAfter` | The `Retry-After` delay sent with 429 |
+| `retryAfter` | The `Retry-After` delay, when the server sends one (Core 1.0's 429 does not) |
+
+App ids must be positive integers (`1` or `'1'`); anything else fails locally with
+`INVALID_ARGUMENT`, because Core answers a non-numeric id with a code-less 500.
 
 ## Push and Cloud Functions are not available to client SDKs
 
@@ -154,8 +157,10 @@ Errors with `status: 0` come from the client or the transport: `REALTIME_NOT_CON
 `REALTIME_TRANSPORT_UNAVAILABLE` (socket unreachable or dropped), `REALTIME_TRANSPORT_ERROR`
 (a Pusher error, such as 4001 for an unknown `reverbKey`), `REALTIME_TIMEOUT` and
 `REALTIME_SUBSCRIPTION_EXPIRED`. Core's own refusals keep their HTTP status: 404 for a
-collection the caller may not read, 401 for a bad session, and 503 `REALTIME_UNAVAILABLE` on
-a deployment without a broadcast transport.
+collection the caller may not read, 401 for a bad session, and 503 `REALTIME_UNAVAILABLE` when
+Reverb is reachable but Core has no broadcast transport configured. The client opens the
+socket before it registers the subscription, so on a deployment with no Reverb running at all
+the failure is `REALTIME_TRANSPORT_UNAVAILABLE` rather than Core's 503.
 
 ## Development
 

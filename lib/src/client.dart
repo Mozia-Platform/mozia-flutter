@@ -34,7 +34,26 @@ class Mozia {
   }
 }
 
+final RegExp _positiveInteger = RegExp(r'^[1-9][0-9]*$');
+
+/// Core binds `{app}` by numeric id. A non-numeric id reaches the database and answers a
+/// code-less 500, so it is refused here, before any request, as `INVALID_ARGUMENT`.
+void checkAppId(Object appId) {
+  final valid = appId is int
+      ? appId > 0
+      : appId is String && _positiveInteger.hasMatch(appId);
+
+  if (!valid) {
+    throw MoziaError(
+      message: 'appId must be a positive integer app id, got "$appId".',
+      status: 0,
+      code: 'INVALID_ARGUMENT',
+    );
+  }
+}
+
 String appPath(Object appId, String path) {
+  checkAppId(appId);
   return '/api/apps/$appId$path';
 }
 

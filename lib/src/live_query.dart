@@ -122,6 +122,7 @@ class LiveQueryApi {
     MoziaLiveQueryStatusCallback? onDisconnected,
     MoziaLiveQueryErrorCallback? onError,
   }) async {
+    checkAppId(appId);
     _requireRealtimeConfig(config);
 
     final connection = _connections.putIfAbsent(
