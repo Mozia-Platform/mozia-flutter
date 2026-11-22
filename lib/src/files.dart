@@ -8,15 +8,20 @@ import 'package:http_parser/http_parser.dart';
 import 'client.dart';
 import 'types.dart';
 
+/// Files. Uploads need an app-user session ([Mozia.withSession]); a file without an ACL
+/// is readable and writable by its uploader only.
 class FilesApi {
+  /// Creates the API for [config]; normally reached through [Mozia.files].
   const FilesApi(this.config);
 
   /// Core's upload limit: `max:51200` (kilobytes) in UploadFileRequest, i.e. 50 MiB.
   /// A proxy or PHP's `upload_max_filesize` in front of Core may be lower.
   static const int maxUploadBytes = 51200 * 1024;
 
+  /// The configuration requests are sent with.
   final MoziaConfig config;
 
+  /// Lists the files the caller may read.
   Future<FileListResponse> list(
     Object appId, {
     int limit = 20,
@@ -90,6 +95,7 @@ class FilesApi {
     return FileResponse.fromJson(json);
   }
 
+  /// Downloads a file's bytes with the configured key and session.
   Future<Uint8List> downloadBytes(Object appId, int fileId) async {
     final response = await http.get(
       moziaUri(config, appPath(appId, '/files/$fileId')),
@@ -119,6 +125,7 @@ class FilesApi {
     return '${config.baseUrl}${appPath(appId, '/files/$fileId')}';
   }
 
+  /// Deletes a file.
   Future<void> delete(Object appId, int fileId) async {
     await requestNoContent(
       config,

@@ -10,7 +10,9 @@ import 'push.dart';
 import 'records.dart';
 import 'types.dart';
 
+/// A Mozia client: one entry point per feature, all sharing [config].
 class Mozia {
+  /// Creates a client for [config].
   Mozia({required this.config})
       : auth = AuthApi(config),
         records = RecordsApi(config),
@@ -19,14 +21,29 @@ class Mozia {
         functions = FunctionsApi(config),
         livequery = LiveQueryApi(config);
 
+  /// The server, key and realtime settings every call uses.
   final MoziaConfig config;
+
+  /// App-user signup, login, logout and the current user.
   final AuthApi auth;
+
+  /// Records: queries, reads and writes.
   final RecordsApi records;
+
+  /// Files: upload, list, download and delete.
   final FilesApi files;
+
+  /// Push. Not available to client SDKs in Mozia Core 1.0; see [PushApi].
   final PushApi push;
+
+  /// Cloud Functions. Not available to client SDKs in Mozia Core 1.0; see [FunctionsApi].
   final FunctionsApi functions;
+
+  /// Realtime live queries.
   final LiveQueryApi livequery;
 
+  /// A client identical to this one that sends [sessionToken] as the app user's
+  /// session (`X-Mozia-Session-Token`). Record writes and file uploads need one.
   Mozia withSession(String sessionToken) {
     return Mozia(
       config: config.copyWith(sessionToken: sessionToken),

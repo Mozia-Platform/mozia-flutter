@@ -1,11 +1,18 @@
 import 'client.dart';
 import 'types.dart';
 
+/// Records of a collection.
+///
+/// Reads with a public key alone need the collection opened to public keys; writes need
+/// an app-user session ([Mozia.withSession]) and app-user permissions on the collection.
 class RecordsApi {
+  /// Creates the API for [config]; normally reached through [Mozia.records].
   const RecordsApi(this.config);
 
+  /// The configuration requests are sent with.
   final MoziaConfig config;
 
+  /// Lists records matching [params].
   Future<PaginatedResponse<MoziaRecord>> query(
     Object appId,
     int collectionId, [
@@ -23,6 +30,7 @@ class RecordsApi {
     );
   }
 
+  /// Reads one record.
   Future<RecordResponse> get(
       Object appId, int collectionId, int recordId) async {
     final json = await requestJson(
@@ -100,6 +108,7 @@ class RecordsApi {
     return RecordResponse.fromJson(json);
   }
 
+  /// Deletes a record.
   Future<void> delete(Object appId, int collectionId, int recordId) async {
     await requestNoContent(
       config,

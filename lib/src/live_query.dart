@@ -18,6 +18,7 @@ typedef MoziaLiveQueryErrorCallback = void Function(
   StackTrace? stackTrace,
 );
 
+/// A realtime change to a record matching a live query.
 @immutable
 class MoziaLiveQueryEvent {
   const MoziaLiveQueryEvent({
@@ -58,23 +59,35 @@ class MoziaLiveQueryEvent {
     );
   }
 
+  /// The server-side subscription the event belongs to.
   final String subscriptionId;
+
+  /// `record.created`, `record.updated`, `record.deleted` or `record.removed`.
   final String type;
+
+  /// The collection of the record.
   final int collectionId;
+
+  /// The record. For a removal or deletion only [MoziaRecord.id] is meaningful.
   final MoziaRecord record;
+
+  /// When the server emitted the event.
   final DateTime timestamp;
 }
 
+/// A live query returned by [LiveQueryApi.subscribe].
 class MoziaLiveQuerySubscription {
   MoziaLiveQuerySubscription({
     required this.stream,
     required Future<void> Function() onUnsubscribe,
   }) : _onUnsubscribe = onUnsubscribe;
 
+  /// Every event of this subscription; errors are delivered here and to `onError`.
   final Stream<MoziaLiveQueryEvent> stream;
   final Future<void> Function() _onUnsubscribe;
   bool _unsubscribed = false;
 
+  /// Stops the subscription on the server and on the socket. Safe to call twice.
   Future<void> unsubscribe() async {
     if (_unsubscribed) {
       return;
@@ -102,13 +115,20 @@ class MoziaLiveQuerySubscription {
 ///
 /// Delivery is best effort and at most once; there is no replay.
 class LiveQueryApi {
+  /// Creates the API for [config]; normally reached through [Mozia.livequery].
   const LiveQueryApi(this.config);
 
+  /// The configuration requests are sent with.
   final MoziaConfig config;
 
   static final Map<String, _MoziaRealtimeConnection> _connections =
       <String, _MoziaRealtimeConnection>{};
 
+  /// Subscribes to changes in [collection] (by name) matching [where].
+  ///
+  /// Resolves once Core has registered the subscription and the transport has confirmed
+  /// the channel. [onEnter] receives created records, [onUpdate] updated ones and
+  /// [onLeave] deleted or removed ones.
   Future<MoziaLiveQuerySubscription> subscribe(
     Object appId,
     String collection, {
