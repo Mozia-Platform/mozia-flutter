@@ -145,7 +145,20 @@ Map<String, dynamic> decodeResponse(http.Response response) {
     return const <String, dynamic>{};
   }
 
-  final decoded = jsonDecode(response.body);
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(response.body);
+  } on FormatException {
+    // A 2xx that is not JSON is not Core talking (a captive portal, a proxy page, a
+    // misrouted base URL). Report it as the SDK's typed error rather than letting a
+    // FormatException escape from a call that promised a MoziaError.
+    throw MoziaError(
+      message: 'The server returned a response that is not JSON.',
+      status: response.statusCode,
+      code: 'INVALID_RESPONSE',
+    );
+  }
+
   if (decoded is Map<String, dynamic>) {
     return decoded;
   }

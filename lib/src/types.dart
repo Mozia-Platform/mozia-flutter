@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show parseHttpDate;
 import 'package:meta/meta.dart';
 
 @immutable
@@ -48,18 +49,27 @@ class MoziaConfig {
   }
 }
 
+/// The error every SDK call fails with.
+///
+/// [status] is the HTTP status, or `0` when the failure was decided locally and no
+/// request was sent (for example [code] `CLIENT_UNSUPPORTED`). [code] is Core's
+/// machine-readable code (`VALIDATION_ERROR`, `RATE_LIMIT`, ...) when the server sent one.
 class MoziaError implements Exception {
   MoziaError({
     required this.message,
     required this.status,
     this.code,
     this.errors,
+    this.retryAfter,
   });
 
   final String message;
   final int status;
   final String? code;
   final Map<String, List<String>>? errors;
+
+  /// How long the server asked the client to wait, from `Retry-After` (sent with 429).
+  final Duration? retryAfter;
 
   factory MoziaError.fromResponse(http.Response response) {
     Map<String, dynamic> body = const <String, dynamic>{};
@@ -75,17 +85,44 @@ class MoziaError implements Exception {
       }
     }
 
+    // Type-checked, never cast: a proxy or a misbehaving server can put anything in
+    // these fields, and a failed cast would throw from inside the error path.
+    final message = body['message'];
+    final code = body['code'];
+
     return MoziaError(
-      message: body['message'] as String? ??
-          'Request failed: ${response.statusCode}',
+      message: message is String && message.isNotEmpty
+          ? message
+          : 'Request failed: ${response.statusCode}',
       status: response.statusCode,
-      code: body['code'] as String?,
+      code: code is String ? code : null,
       // Tolerant on purpose. A server that has nothing to say for a field answers
       // `"errors": []`, and a hard cast to Map turned that into a TypeError thrown
       // from inside the error path -- the client crashed instead of reporting the
       // failure it was handed.
       errors: _parseErrors(body['errors']),
+      retryAfter: _parseRetryAfter(response.headers['retry-after']),
     );
+  }
+
+  /// `Retry-After` is either delay-seconds or an HTTP-date (RFC 9110 10.2.3).
+  static Duration? _parseRetryAfter(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+
+    final seconds = int.tryParse(raw.trim());
+    if (seconds != null) {
+      return seconds < 0 ? Duration.zero : Duration(seconds: seconds);
+    }
+
+    try {
+      final delay =
+          parseHttpDate(raw.trim()).difference(DateTime.now().toUtc());
+      return delay.isNegative ? Duration.zero : delay;
+    } on FormatException {
+      return null;
+    }
   }
 
   @override
