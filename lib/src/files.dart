@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cross_file/cross_file.dart';
@@ -9,6 +10,10 @@ import 'types.dart';
 
 class FilesApi {
   const FilesApi(this.config);
+
+  /// Core's upload limit: `max:51200` (kilobytes) in UploadFileRequest, i.e. 50 MiB.
+  /// A proxy or PHP's `upload_max_filesize` in front of Core may be lower.
+  static const int maxUploadBytes = 51200 * 1024;
 
   final MoziaConfig config;
 
@@ -29,29 +34,46 @@ class FilesApi {
     return FileListResponse.fromJson(json);
   }
 
+  /// Uploads [file]. Files over [maxUploadBytes] fail locally with
+  /// `PAYLOAD_TOO_LARGE` (status 0) before they are read.
+  ///
+  /// [acl] restricts who can read or write the file, in Core's shape, for example
+  /// `{'read': {'public': false, 'app_users': [7]}, 'write': {'app_users': [7]}}`.
   Future<FileResponse> upload(
     Object appId,
     XFile file, {
     String? filename,
+    Map<String, dynamic>? acl,
   }) async {
+    _checkSize(await file.length());
+
     final bytes = await file.readAsBytes();
     return uploadBytes(
       appId,
       bytes,
       filename: filename ?? file.name,
       mimeType: file.mimeType,
+      acl: acl,
     );
   }
 
+  /// Uploads [bytes] as a file. See [upload] for [acl] and the size limit.
   Future<FileResponse> uploadBytes(
     Object appId,
     Uint8List bytes, {
     String filename = 'file',
     String? mimeType,
+    Map<String, dynamic>? acl,
   }) async {
+    _checkSize(bytes.length);
+
     final uri = moziaUri(config, appPath(appId, '/files'));
     final request = http.MultipartRequest('POST', uri)
       ..headers.addAll(moziaHeaders(config))
+      // Core decodes a string `acl` as JSON before validating it.
+      ..fields.addAll(<String, String>{
+        if (acl != null) 'acl': jsonEncode(acl),
+      })
       ..files.add(
         http.MultipartFile.fromBytes(
           'file',
@@ -79,6 +101,17 @@ class FilesApi {
     }
 
     return response.bodyBytes;
+  }
+
+  static void _checkSize(int length) {
+    if (length > maxUploadBytes) {
+      throw MoziaError(
+        message: 'The file is $length bytes; Mozia Core accepts at most '
+            '$maxUploadBytes bytes (50 MiB).',
+        status: 0,
+        code: 'PAYLOAD_TOO_LARGE',
+      );
+    }
   }
 
   @Deprecated('A bare URL is not authenticated. Use downloadBytes instead.')
