@@ -223,8 +223,8 @@ jobs:
   # local qualification did, then runs test/live in two phases:
   #   1. the whole suite with Reverb, incl. a real Reverb stop/start (34 tests: at least 33
   #      passed, exactly 1 skip = the 503 case, which needs a server without broadcaster);
-  #   2. Core restarted with BROADCAST_CONNECTION=null, only the 503 REALTIME_UNAVAILABLE
-  #      test (exactly 1 passed, 0 skipped).
+  #   2. a second Core server with BROADCAST_CONNECTION=null (same database and apps), only
+  #      the 503 REALTIME_UNAVAILABLE test (exactly 1 passed, 0 skipped).
   # The provisioned keys live in ~/live (outside the package and the artifacts) and die
   # with the job.
   live:
@@ -297,19 +297,39 @@ jobs:
             } >> .env
             for i in $(seq 1 60); do php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);' && break; sleep 1; done
             php artisan migrate --force --no-interaction
+            php artisan config:clear
+            mkdir -p "$CORE_RUN"
+      # CircleCI ends a step's processes when the step ends, so the long-lived Core processes
+      # are background steps. Each keeps its step alive until the process exits, then exits 0
+      # (the reconnect test stops Reverb on purpose). The pid files are the php processes.
       - run:
-          name: Start Core (serve, Reverb, realtime queue worker)
+          name: "Core: php artisan serve (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8142 --no-reload >> "$CORE_RUN/serve.log" 2>&1 &
+            echo $! > "$CORE_RUN/serve.pid"
+            wait $! || true
+      - run:
+          name: "Core: Reverb (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$CORE_RUN/reverb.log" 2>&1 &
+            echo $! > "$CORE_RUN/reverb.pid"
+            wait $! || true
+      - run:
+          name: "Core: realtime queue worker (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$CORE_RUN/worker.log" 2>&1 &
+            echo $! > "$CORE_RUN/worker.pid"
+            wait $! || true
+      - run:
+          name: Wait for Core and Reverb
           command: |
             set -euo pipefail
-            mkdir -p "$CORE_RUN"
-            cd "$CORE_DIR"
-            php artisan config:clear
-            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8142 --no-reload >> "$CORE_RUN/serve.log" 2>&1 &
-            echo $! > "$CORE_RUN/serve.pid"
-            nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$CORE_RUN/reverb.log" 2>&1 &
-            echo $! > "$CORE_RUN/reverb.pid"
-            nohup php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$CORE_RUN/worker.log" 2>&1 &
-            echo $! > "$CORE_RUN/worker.pid"
             up=no
             for i in $(seq 1 60); do
               if curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then up=yes; break; fi
@@ -361,20 +381,25 @@ jobs:
             [ $status -eq 0 ] || exit $status
             exit $gate
       - run:
-          name: Live phase 2 - Core with BROADCAST_CONNECTION=null, the 503 REALTIME_UNAVAILABLE test (1 passed, 0 skipped)
+          name: Live phase 2 - a second Core server with BROADCAST_CONNECTION=null, the 503 REALTIME_UNAVAILABLE test (1 passed, 0 skipped)
           no_output_timeout: 10m
           command: |
             set -uo pipefail
+            # Same Core, database and apps; a second `artisan serve` on 8143 whose environment
+            # sets BROADCAST_CONNECTION=null (a real environment variable wins over .env).
+            # Reverb must still be reachable: the client opens the socket before it subscribes.
             cd "$CORE_DIR"
-            kill "$(cat "$CORE_RUN/serve.pid")" 2>/dev/null || true
-            for i in $(seq 1 20); do curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" || break; sleep 1; done
-            sed -i 's/^BROADCAST_CONNECTION=.*/BROADCAST_CONNECTION=null/' .env
-            grep -c '^BROADCAST_CONNECTION=null$' .env
-            php artisan config:clear
-            PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8142 --no-reload >> "$CORE_RUN/serve.log" 2>&1 &
-            echo $! > "$CORE_RUN/serve.pid"
-            for i in $(seq 1 60); do curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && break; sleep 1; done
+            if ! php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then
+              nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$CORE_RUN/reverb.log" 2>&1 &
+              echo $! > "$CORE_RUN/reverb.pid"
+            fi
+            BROADCAST_CONNECTION=null PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8143 --no-reload >> "$CORE_RUN/serve-null.log" 2>&1 &
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null http://127.0.0.1:8143/up && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);" && break
+              sleep 1
+            done
             cd - > /dev/null
+            export MOZIA_LIVE_URL=http://127.0.0.1:8143
             export MOZIA_LIVE_PROVISION=~/live/prov-a.json MOZIA_LIVE_PROVISION_B=~/live/prov-b.json
             export MOZIA_LIVE_EXPECT_REALTIME_UNAVAILABLE=1
             flutter test test/live --plain-name "503 REALTIME_UNAVAILABLE" --machine > ~/ci-results/live-phase2.jsonl
