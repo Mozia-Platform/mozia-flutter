@@ -1,0 +1,95 @@
+# Changelog
+
+All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking change bumps the
+**minor** version.
+
+## [0.2.0] — unreleased
+
+**Not published.** Verified against Mozia Core 1.0.0 (PostgreSQL 16, Reverb).
+
+### Breaking
+
+- **Push and Cloud Functions fail locally.** `push.send`, `push.register` and
+  `functions.invoke` are deprecated and throw `MoziaError(code: 'CLIENT_UNSUPPORTED', status: 0)`
+  without sending a request. Core 1.0 serves those routes only to a server key (and answers
+  501/503 even then); with a client key they always returned 401.
+- **Realtime needs explicit Reverb settings.** `reverbKey`, `reverbHost` and `reverbPort` have no
+  defaults any more (the old key `mozia` and port 6001 matched no Reverb deployment);
+  `subscribe` fails with `REALTIME_NOT_CONFIGURED` without them.
+- **The public barrel exports only `Mozia` from `client.dart`.** The HTTP helpers (`appPath`,
+  `moziaUri`, `moziaHeaders`, `requestJson`, `requestNoContent`, `decodeResponse`) are internal.
+- Realtime and transport failures are `MoziaError`s with `status: 0`; a `pusher:error` is no
+  longer reported as a synthetic 500.
+- Dart SDK lower bound raised to 3.5.0, the lowest version CI runs.
+
+- **Signup now sends the payload the server actually validates.** `SignupParams` changes from
+  `{email?, username?, password, data?}` to `{name, email, password, passwordConfirmation,
+  deviceInfo?}`, all required but `deviceInfo`. The old shape was rejected with 422 on every call.
+  `LoginParams` becomes `{email, password, deviceInfo?}`.
+- **`LiveQueryApi.subscribe` returns `MoziaLiveQuerySubscription`** instead of
+  `MoziaLiveQueryUnsubscribe`, and that typedef is removed. Existing code written as
+  `final unsub = await client.livequery.subscribe(...); await unsub();` does not compile; use
+  `subscription.unsubscribe()`. The failure is a compile error, which is the good case.
+- **New dependency: `web_socket_channel: ^3.0.1`.**
+- Live-query event payloads no longer expose a record's `acl`.
+
+### Added
+
+- `DeviceInfo`, and optional `deviceInfo` on signup and login, mapped to the
+  `device_info.{device_name,os,browser}` the server accepts.
+- Signup contract tests asserting the exact serialised body.
+- Real WebSocket live queries, replacing the REST registration the caller had to poll.
+- `record.removed`, emitted when a record stops matching the query or stops being visible to the
+  subscriber — previously indistinguishable from silence.
+- Optional named `acl` on `records.create`, `records.update` and `records.patch`. Without it a
+  record created through an app-user session is owner-scoped and invisible to everyone else.
+- `files.downloadBytes`, which carries the configured app key and session.
+- `MoziaError.retryAfter` from `Retry-After` when the server sends one (Core 1.0's 429
+  `RATE_LIMIT` does not, so it is null there).
+- Optional `acl` on `files.upload` / `files.uploadBytes`, and a local 50 MiB limit
+  (`FilesApi.maxUploadBytes`, Core's) that fails with `PAYLOAD_TOO_LARGE` before any request.
+- `example/example.dart`, NOTICE, and package topics.
+
+### Fixed
+
+- **`subscribe` waits for Reverb to confirm the channel** (`pusher_internal:subscription_succeeded`)
+  before resolving, so an event written right after it is not lost. A refused channel or no
+  confirmation fails the call (`REALTIME_TRANSPORT_ERROR` / `REALTIME_TIMEOUT`).
+- **A refused subscribe no longer leaks the socket** and its heartbeat timer.
+- **An expired server-side subscription is restored.** Heartbeat `active: false` used to be
+  ignored, so events silently stopped; it is now reported as `REALTIME_SUBSCRIPTION_EXPIRED`
+  and the subscriptions are registered again.
+- The WebSocket URL sends the package version instead of a hard-coded `0.1.0`.
+- **A `serverURL` with a path prefix** (`https://host/mozia`) no longer loses the prefix.
+- **A non-numeric app id is refused locally** (`INVALID_ARGUMENT`, status 0). Core binds `{app}`
+  by numeric id and answered such a request with a code-less 500.
+- **Decoding an error never throws.** A non-string `message`/`code`, or a 2xx body that is not
+  JSON (now `INVALID_RESPONSE`), crashed inside the error path.
+
+- **A denied subscription no longer retries forever.** 404 — the answer the server gives for a
+  collection the caller may not reach — was classified as transient, so an un-granted collection
+  produced an endless reconnect loop. It is now permanent for that subscription; 401 and 403 remain
+  connection-wide.
+- **One failed subscription no longer drops the others.** Restoring after a reconnect had no
+  per-registration error handling, so the first failure aborted the loop and left every later
+  registration holding a stale id on a socket that still looked healthy — receiving nothing, with
+  no error raised.
+- **All subscriptions denied now tears the connection down** rather than leaving a heartbeat firing
+  every 60 seconds with nothing to deliver to.
+- **A credential failure releases the shared connection.** It previously left a disposed instance
+  in the static registry, which was handed to the next `subscribe` for the same config, disabling
+  live queries for the rest of the process.
+
+### Changed
+
+- Realtime authorizes per connection and per app, binding `X-Connection-Id`, and consumes the
+  server-issued opaque channel instead of deriving a channel name client-side.
+- Storage paths are no longer surfaced on file responses.
+- The error classification predicates live in `lib/src/live_query_errors.dart`, which is not
+  exported. `@visibleForTesting` is analyzer-only, so leaving them in the exported barrel would
+  have made them importable by consumers and published them in the API docs.
+
+### Server requirement
+
+Needs a server with the collection permission model (FIX-02B / FIX-02B.1). Subscribing to a
+collection that has not been granted read answers 404.

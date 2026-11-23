@@ -1,0 +1,466 @@
+# mozia_flutter on CircleCI.
+#
+# Checks: formatting (enforced, whole package), analyze --fatal-infos, the offline tests with
+# JUnit results and a count gate, a leak probe for internal API, and `pub publish --dry-run`
+# (validates the archive; uploads nothing, needs no credentials). Analyze and tests run on
+# two toolchains: the SDK lower bound (Flutter 3.24.0 / Dart 3.5.0) and a pinned current
+# stable. An Android consumer job builds a debug APK of a minimal app that depends on the
+# package by path. The live suite against a
+# real Mozia Core is a separate, opt-in workflow: it runs only on a pipeline triggered with
+# `run_live: true`, and only after its approval job is approved. The job boots a disposable
+# Mozia Core (pipeline parameter `core_sha`) with PostgreSQL 16, Reverb and a realtime queue
+# worker inside itself, provisions two throwaway apps and runs test/live against them.
+#
+# Nothing here publishes. No orbs, no schedules, no parallelism; no secrets for the default
+# workflow. Only the approval-gated `live` job uses the restricted context `mozia-core-read`
+# (MOZIA_CORE_DEPLOY_KEY_B64: a read-only deploy key valid only for Mozia-Platform/mozia-core),
+# to clone Core; the key is never printed and is deleted right after the clone. CI outputs are written OUTSIDE the package root (~/ci-results), so the dry run
+# validates the archive a clean publish would produce (.pubignore excludes test-results/ as
+# a second line of defence).
+
+version: 2.1
+
+parameters:
+  run_live:
+    type: boolean
+    default: false
+    description: Run the live suite against a disposable Mozia Core (manual pipeline + approval).
+  core_sha:
+    type: string
+    # Mozia-Platform/mozia-core main = Core 1.0.0 (3fd73f4).
+    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    description: Exact mozia-core commit the live job boots.
+
+# Images are pinned by version AND index digest so they cannot change under an untouched
+# branch. To move "stable", update the tag, the digest and the toolchain string together.
+executors:
+  # Flutter 3.24.0 (Dart 3.5.0) = the package's SDK lower bound.
+  flutter:
+    docker:
+      - image: ghcr.io/cirruslabs/flutter:3.24.0@sha256:eeef49aa71066f71c5b53962ff957f6edd84949da6496ea432f7f455db220b08
+    resource_class: small
+  # Flutter 3.44.0 (Dart 3.12.0) = current stable when this was pinned (2026-11-23).
+  # The image includes the Android SDK.
+  flutter-stable:
+    parameters:
+      size:
+        type: string
+        default: small
+    docker:
+      - image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
+    resource_class: << parameters.size >>
+  # The live job: the 3.24.0 image above (Ubuntu 24.04, root) plus PostgreSQL 16. Core,
+  # Reverb and the queue worker run in the primary container; PHP comes from Ubuntu's archive.
+  flutter-core:
+    docker:
+      - image: ghcr.io/cirruslabs/flutter:3.24.0@sha256:eeef49aa71066f71c5b53962ff957f6edd84949da6496ea432f7f455db220b08
+      - image: cimg/postgres:16.15
+        environment:
+          POSTGRES_USER: mozq
+          POSTGRES_PASSWORD: ci-disposable
+          POSTGRES_DB: mozq_sdk
+    resource_class: medium
+
+commands:
+  pub-get:
+    parameters:
+      toolchain:
+        type: string
+        default: "3.24.0"
+    steps:
+      - restore_cache:
+          keys:
+            # No pubspec.lock is committed (a library), so the key is the manifest + toolchain.
+            - pub-v2-flutter<< parameters.toolchain >>-{{ checksum "pubspec.yaml" }}
+      - run:
+          name: flutter pub get
+          command: flutter pub get
+      - save_cache:
+          key: pub-v2-flutter<< parameters.toolchain >>-{{ checksum "pubspec.yaml" }}
+          paths:
+            - ~/.pub-cache
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            mkdir -p ~/ci-results
+            {
+              echo "repository: ${CIRCLE_PROJECT_USERNAME:-}/${CIRCLE_PROJECT_REPONAME:-}"
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "branch:     ${CIRCLE_BRANCH:-}"
+              echo "job:        ${CIRCLE_JOB:-} #${CIRCLE_BUILD_NUM:-}"
+              echo "os:         $(uname -srm)"
+              echo "flutter:    $(flutter --version | head -1)"
+              echo "dart:       $(dart --version 2>&1)"
+              echo "package:    $(sed -n 's/^version: //p' pubspec.yaml)"
+            } | tee ~/ci-results/environment.txt
+
+jobs:
+  analyze-and-test:
+    parameters:
+      flutter:
+        type: executor
+        default: flutter
+      toolchain:
+        type: string
+        default: "3.24.0"
+    executor: << parameters.flutter >>
+    steps:
+      - checkout
+      - pub-get:
+          toolchain: << parameters.toolchain >>
+      - run:
+          name: Formatting (enforced)
+          command: dart format --output=none --set-exit-if-changed .
+      - run:
+          name: Analyze
+          command: flutter analyze --fatal-infos --fatal-warnings
+      - run:
+          name: Tests (JUnit; at least 88 passing, exactly 1 skip = the opt-in live suite)
+          command: |
+            set -uo pipefail
+            mkdir -p ~/ci-results/junit
+            flutter test --machine > ~/ci-results/tests.jsonl
+            status=$?
+            dart run tool/ci_junit.dart ~/ci-results/tests.jsonl \
+              ~/ci-results/junit/flutter-test.xml --min-passed 88 --skipped 1
+            gate=$?
+            [ $status -eq 0 ] || exit $status
+            exit $gate
+      - run:
+          name: Internal API is not exported
+          command: |
+            set -euo pipefail
+            cat > test/zz_leak_probe.dart \<<'DART'
+            import 'package:mozia_flutter/mozia_flutter.dart';
+
+            void main() {
+              isPermanentSubscriptionError(Exception('probe'));
+              requestJson;
+              clientUnsupported('probe');
+            }
+            DART
+            # Captured first, then matched: `analyze | grep -q` under pipefail fails at random
+            # when grep exits early and analyze is killed by SIGPIPE.
+            out=$(dart analyze test/zz_leak_probe.dart 2>&1 || true)
+            rm test/zz_leak_probe.dart
+            echo "$out"
+            n=$(printf '%s\n' "$out" | grep -c -E "undefined_(function|identifier)" || true)
+            if [ "$n" -eq 3 ]; then
+              echo "ok: none of the probed internals is importable from the public barrel"
+            else
+              echo "expected 3 undefined names, got $n: internals leak through the barrel"; exit 1
+            fi
+      - store_test_results:
+          path: ~/ci-results/junit
+      - store_artifacts:
+          path: ~/ci-results
+          destination: analyze-and-test-<< parameters.toolchain >>
+
+  publish-dry-run:
+    executor: flutter
+    steps:
+      - checkout
+      - pub-get
+      - run:
+          name: pub publish --dry-run (validates the archive; uploads nothing; 0 warnings required)
+          command: |
+            set -uo pipefail
+            dart pub publish --dry-run 2>&1 | tee ~/ci-results/publish-dry-run.txt
+            status=${PIPESTATUS[0]}
+            [ $status -eq 0 ] || exit $status
+            grep -q "Package has 0 warnings." ~/ci-results/publish-dry-run.txt
+            # pub prints the archive as a tree ("├── tool"); match top-level entries.
+            if grep -E "── (tool|test-results|ci-results|\.env[^ ]*)( |$)" ~/ci-results/publish-dry-run.txt; then
+              echo "CI output or tooling is in the package archive"; exit 1
+            fi
+      - store_artifacts:
+          path: ~/ci-results
+          destination: publish-dry-run
+
+  # A minimal Flutter app (flutter create --platforms=android) that depends on the package
+  # by path, analyzed and built as a debug APK; the APK's Dart kernel must contain the
+  # package's libraries. Gradle needs more memory than `small` offers.
+  android-consumer-build:
+    executor:
+      name: flutter-stable
+      size: large
+    steps:
+      - checkout
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            mkdir -p ~/ci-results
+            {
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "os:         $(uname -srm)"
+              echo "flutter:    $(flutter --version | head -1)"
+              echo "java:       $(java -version 2>&1 | head -1)"
+              echo "android:    ${ANDROID_HOME:-${ANDROID_SDK_ROOT:-unset}}"
+            } | tee ~/ci-results/environment.txt
+      - restore_cache:
+          keys:
+            - gradle-v1-flutter3.44.0
+      - run:
+          name: Create, analyze and build the Android consumer (flutter build apk --debug)
+          command: |
+            set -euo pipefail
+            tool/ci_android_consumer.sh ~/consumer 2>&1 | tee ~/ci-results/android-consumer.txt
+      - save_cache:
+          key: gradle-v1-flutter3.44.0
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_artifacts:
+          path: ~/ci-results
+          destination: android-consumer-build
+
+  # Approval-gated (workflow `live`). Boots a disposable Mozia Core at `core_sha` inside this
+  # job: PostgreSQL 16 (service container), `php artisan serve`, Reverb and a realtime queue
+  # worker, with dashboard registration enabled (acceptable only on this throwaway instance).
+  # Provisions two apps over Core's HTTP API with tool/live/provision.mjs, exactly as the
+  # local qualification did, then runs test/live in two phases:
+  #   1. the whole suite with Reverb, incl. a real Reverb stop/start (34 tests: at least 33
+  #      passed, exactly 1 skip = the 503 case, which needs a server without broadcaster);
+  #   2. a second Core server with BROADCAST_CONNECTION=null (same database and apps), only
+  #      the 503 REALTIME_UNAVAILABLE test (exactly 1 passed, 0 skipped).
+  # The provisioned keys live in ~/live (outside the package and the artifacts) and die
+  # with the job.
+  live:
+    executor: flutter-core
+    environment:
+      CORE_DIR: /root/mozia-core
+      CORE_RUN: /tmp/core-run
+      MOZIA_LIVE_URL: http://127.0.0.1:8142
+      MOZIA_LIVE_REVERB_HOST: 127.0.0.1
+      MOZIA_LIVE_REVERB_PORT: "18192"
+      MOZIA_LIVE_REVERB_KEY: mozq-flutter
+      CORE_SHA: << pipeline.parameters.core_sha >>
+      COMPOSER_ALLOW_SUPERUSER: "1"
+    steps:
+      - checkout
+      - run:
+          name: Clone mozia-core at core_sha (read-only deploy key from mozia-core-read)
+          command: |
+            set -euo pipefail
+            if [ -z "${MOZIA_CORE_DEPLOY_KEY_B64:-}" ]; then
+              echo "MOZIA_CORE_DEPLOY_KEY_B64 is not available: attach the restricted context 'mozia-core-read'. Nothing was run."
+              exit 1
+            fi
+            install -d -m 700 ~/.ssh
+            printf '%s' "$MOZIA_CORE_DEPLOY_KEY_B64" | base64 -d > ~/.ssh/mozia_core_ro
+            chmod 600 ~/.ssh/mozia_core_ro
+            # GitHub's published ed25519 host key (docs.github.com "GitHub's SSH key fingerprints")
+            echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+            GIT_SSH_COMMAND='ssh -i ~/.ssh/mozia_core_ro -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes' \
+              git clone --quiet --no-tags git@github.com:Mozia-Platform/mozia-core.git "$CORE_DIR" \
+              || { rm -f ~/.ssh/mozia_core_ro; exit 1; }
+            rm -f ~/.ssh/mozia_core_ro
+            git -C "$CORE_DIR" checkout --quiet "$CORE_SHA"
+            test "$(git -C "$CORE_DIR" rev-parse HEAD)" = "$CORE_SHA"
+            echo "mozia-core at $(git -C "$CORE_DIR" rev-parse HEAD)"
+      - run:
+          name: PHP 8.3 and Composer (Ubuntu 24.04 archive), Node.js 22.23.4 (pinned, checksum-verified)
+          command: |
+            set -euo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends php8.3-cli php8.3-pgsql php8.3-mbstring \
+              php8.3-xml php8.3-curl php8.3-zip php8.3-intl php8.3-bcmath composer > /dev/null
+            NODE=node-v22.23.4-linux-x64
+            curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v22.23.4/${NODE}.tar.gz"
+            echo "b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  /tmp/node.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1
+            php --version | head -1; composer --version 2>/dev/null; node --version
+      - run:
+          name: Core dependencies (composer install from composer.lock)
+          command: cd "$CORE_DIR" && composer install --no-interaction --prefer-dist --no-progress
+      - run:
+          name: Core environment (throwaway values for this job only) and migrations
+          command: |
+            set -euo pipefail
+            cd "$CORE_DIR"
+            cp .env.example .env
+            php artisan key:generate --no-interaction
+            {
+              echo "APP_ENV=local"; echo "APP_DEBUG=false"; echo "APP_URL=${MOZIA_LIVE_URL}"
+              echo "DB_CONNECTION=pgsql"; echo "DB_HOST=127.0.0.1"; echo "DB_PORT=5432"
+              echo "DB_DATABASE=mozq_sdk"; echo "DB_USERNAME=mozq"; echo "DB_PASSWORD=ci-disposable"
+              echo "CACHE_STORE=file"; echo "SESSION_DRIVER=file"; echo "QUEUE_CONNECTION=database"
+              echo "MOZIA_REGISTRATION_ENABLED=true"; echo "MOZIA_REGISTRATION_PER_MINUTE=1000"
+              echo "REVERB_APP_ID=mozq"; echo "REVERB_APP_KEY=${MOZIA_LIVE_REVERB_KEY}"
+              echo "REVERB_APP_SECRET=$(php -r 'echo bin2hex(random_bytes(24));')"
+              echo "REVERB_HOST=127.0.0.1"; echo "REVERB_PORT=${MOZIA_LIVE_REVERB_PORT}"; echo "REVERB_SCHEME=http"
+              echo "REVERB_SERVER_HOST=127.0.0.1"; echo "REVERB_SERVER_PORT=${MOZIA_LIVE_REVERB_PORT}"
+              echo "REVERB_SCALING_ENABLED=false"; echo "BROADCAST_CONNECTION=reverb"
+            } >> .env
+            for i in $(seq 1 60); do php -r 'exit(@fsockopen("127.0.0.1",5432)?0:1);' && break; sleep 1; done
+            php artisan migrate --force --no-interaction
+            php artisan config:clear
+            mkdir -p "$CORE_RUN"
+      # CircleCI ends a step's processes when the step ends, so the long-lived Core processes
+      # are background steps. Each keeps its step alive until the process exits, then exits 0
+      # (the reconnect test stops Reverb on purpose). The pid files are the php processes.
+      - run:
+          name: "Core: php artisan serve (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8142 --no-reload >> "$CORE_RUN/serve.log" 2>&1 &
+            echo $! > "$CORE_RUN/serve.pid"
+            wait $! || true
+      - run:
+          name: "Core: Reverb (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$CORE_RUN/reverb.log" 2>&1 &
+            echo $! > "$CORE_RUN/reverb.pid"
+            wait $! || true
+      - run:
+          name: "Core: realtime queue worker (background)"
+          background: true
+          command: |
+            cd "$CORE_DIR"
+            php artisan queue:work database --queue=realtime,default --sleep=1 --tries=1 >> "$CORE_RUN/worker.log" 2>&1 &
+            echo $! > "$CORE_RUN/worker.pid"
+            wait $! || true
+      - run:
+          name: Wait for Core and Reverb
+          command: |
+            set -euo pipefail
+            up=no
+            for i in $(seq 1 60); do
+              if curl -fs -o /dev/null "$MOZIA_LIVE_URL/up" && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then up=yes; break; fi
+              sleep 1
+            done
+            [ "$up" = yes ] || { echo "Core or Reverb did not come up"; exit 1; }
+            echo "core http=$(curl -s -o /dev/null -w '%{http_code}' "$MOZIA_LIVE_URL/up") reverb=up"
+      - pub-get
+      - run:
+          name: Record the Core side (SDK SHA, Core SHA, PHP, PostgreSQL)
+          command: |
+            set -euo pipefail
+            pg=$(php -r '$p=new PDO("pgsql:host=127.0.0.1;port=5432;dbname=mozq_sdk","mozq","ci-disposable"); echo $p->query("select version()")->fetchColumn();')
+            {
+              echo "sdk sha:    ${CIRCLE_SHA1:-}"
+              echo "core sha:   $(git -C "$CORE_DIR" rev-parse HEAD)"
+              echo "core head:  $(git -C "$CORE_DIR" log -1 --format=%s)"
+              echo "php:        $(php -r 'echo PHP_VERSION;')"
+              echo "postgres:   $pg"
+              echo "node:       $(node --version)"
+            } | tee -a ~/ci-results/environment.txt
+      - run:
+          name: Provision two throwaway apps on the job's Core (tool/live/provision.mjs)
+          command: |
+            set -euo pipefail
+            install -d -m 700 ~/live
+            # App A: notes (title/count/flag; app-user CRUD; public-key read) and vault (server-only).
+            node tool/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"schema":{"fields":[{"name":"title","type":"string"},{"name":"count","type":"number"},{"name":"flag","type":"boolean"}]},"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"public_key_permissions":{"read":true}},"vault":{"schema":{"fields":[{"name":"title","type":"string"}]}}}' > ~/live/prov-a.json
+            # App B: cross-app isolation (notes only).
+            node tool/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"schema":{"fields":[{"name":"title","type":"string"}]},"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"public_key_permissions":{"read":true}}}' > ~/live/prov-b.json
+            # Ids only; the keys are never printed.
+            for f in ~/live/prov-a.json ~/live/prov-b.json; do
+              node -e 'const p=require(process.argv[1]); console.log(require("path").basename(process.argv[1]), "appId", p.appId, "collections", JSON.stringify(p.collections), "clientKey", p.clientKey ? "present" : "MISSING")' "$f"
+            done
+      - run:
+          name: Live phase 1 - the whole suite with Reverb, incl. a Reverb stop/start (>= 33 passed, 1 skip = the 503 case)
+          no_output_timeout: 15m
+          command: |
+            set -uo pipefail
+            mkdir -p ~/ci-results/junit
+            export MOZIA_LIVE_PROVISION=~/live/prov-a.json MOZIA_LIVE_PROVISION_B=~/live/prov-b.json
+            export MOZIA_LIVE_REVERB_STOP='kill $(cat /tmp/core-run/reverb.pid) 2>/dev/null; sleep 1'
+            export MOZIA_LIVE_REVERB_START='cd /root/mozia-core && (nohup php artisan reverb:start --host=127.0.0.1 --port=18192 >> /tmp/core-run/reverb.log 2>&1 & echo $! > /tmp/core-run/reverb.pid); sleep 3'
+            flutter test test/live --machine > ~/ci-results/live-phase1.jsonl
+            status=$?
+            dart run tool/ci_junit.dart ~/ci-results/live-phase1.jsonl \
+              ~/ci-results/junit/live-phase1.xml --min-passed 33 --skipped 1
+            gate=$?
+            [ $status -eq 0 ] || exit $status
+            exit $gate
+      - run:
+          name: Live phase 2 - a second Core server with BROADCAST_CONNECTION=null, the 503 REALTIME_UNAVAILABLE test (1 passed, 0 skipped)
+          no_output_timeout: 10m
+          command: |
+            set -uo pipefail
+            # Same Core, database and apps; a second `artisan serve` on 8143 whose environment
+            # sets BROADCAST_CONNECTION=null (a real environment variable wins over .env).
+            # Reverb must still be reachable: the client opens the socket before it subscribes.
+            cd "$CORE_DIR"
+            if ! php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);"; then
+              nohup php artisan reverb:start --host=127.0.0.1 --port="$MOZIA_LIVE_REVERB_PORT" >> "$CORE_RUN/reverb.log" 2>&1 &
+              echo $! > "$CORE_RUN/reverb.pid"
+            fi
+            BROADCAST_CONNECTION=null PHP_CLI_SERVER_WORKERS=4 nohup php artisan serve --host=127.0.0.1 --port=8143 --no-reload >> "$CORE_RUN/serve-null.log" 2>&1 &
+            for i in $(seq 1 60); do
+              curl -fs -o /dev/null http://127.0.0.1:8143/up && php -r "exit(@fsockopen('127.0.0.1',$MOZIA_LIVE_REVERB_PORT)?0:1);" && break
+              sleep 1
+            done
+            cd - > /dev/null
+            # Core allows 10 app signups a minute per IP. Phase 1 (about 25 s) spent part of
+            # that budget, and this run signs up two more users: wait for a fresh window.
+            sleep 65
+            export MOZIA_LIVE_URL=http://127.0.0.1:8143
+            export MOZIA_LIVE_PROVISION=~/live/prov-a.json MOZIA_LIVE_PROVISION_B=~/live/prov-b.json
+            export MOZIA_LIVE_EXPECT_REALTIME_UNAVAILABLE=1
+            flutter test test/live --plain-name "503 REALTIME_UNAVAILABLE" --machine > ~/ci-results/live-phase2.jsonl
+            status=$?
+            dart run tool/ci_junit.dart ~/ci-results/live-phase2.jsonl \
+              ~/ci-results/junit/live-phase2.xml --min-passed 1 --skipped 0
+            gate=$?
+            rm -rf ~/live
+            [ $status -eq 0 ] || exit $status
+            exit $gate
+      - run:
+          name: Core logs (on failure; secrets masked)
+          when: on_fail
+          command: |
+            mkdir -p ~/ci-results/core-logs
+            cp "$CORE_RUN"/*.log ~/ci-results/core-logs/ 2>/dev/null || true
+            tail -n 300 "$CORE_DIR/storage/logs/laravel.log" 2>/dev/null \
+              | sed -E 's/(APP_KEY|_SECRET|_TOKEN|PASSWORD|mz_[a-z]+_)([=:"'"'"' ]*)[^[:space:]"'"'"',}]+/\1\2***/g' \
+              > ~/ci-results/core-logs/laravel-tail.txt || true
+            rm -rf ~/live
+      - store_test_results:
+          path: ~/ci-results/junit
+      - store_artifacts:
+          path: ~/ci-results
+          destination: live
+
+workflows:
+  checks:
+    when:
+      not: << pipeline.parameters.run_live >>
+    jobs:
+      - analyze-and-test:
+          filters: &review-branches
+            branches:
+              only:
+                - main
+                - develop
+                - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation)\/.+/
+      - analyze-and-test:
+          name: analyze-and-test-stable
+          flutter: flutter-stable
+          toolchain: "3.44.0"
+          filters: *review-branches
+      - publish-dry-run:
+          filters: *review-branches
+      # Only after the package itself analyzes and tests on the same toolchain.
+      - android-consumer-build:
+          requires:
+            - analyze-and-test-stable
+          filters: *review-branches
+
+  # Manual only: trigger a pipeline with run_live=true, then approve `approve-live`.
+  live:
+    when: << pipeline.parameters.run_live >>
+    jobs:
+      - approve-live:
+          type: approval
+      - live:
+          context: mozia-core-read
+          requires:
+            - approve-live

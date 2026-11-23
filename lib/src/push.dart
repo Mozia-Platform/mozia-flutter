@@ -1,22 +1,28 @@
-import 'client.dart';
 import 'types.dart';
+import 'unsupported.dart';
 
+/// Push notifications are not available to client SDKs in Mozia Core 1.0.
+///
+/// Core serves `POST /push/send` and `/installations` only to a server (REST) key or a
+/// dashboard session, and a client must never hold a server key. Both methods are kept
+/// for source compatibility and fail locally, without a request, with a [MoziaError]
+/// whose code is `CLIENT_UNSUPPORTED` and status is 0. Send push from your own server.
 class PushApi {
   const PushApi(this.config);
 
   final MoziaConfig config;
 
+  /// Always fails with `CLIENT_UNSUPPORTED`; no request is sent.
+  @Deprecated('Push requires a server key and is not available to client SDKs '
+      'in Mozia Core 1.0. Send push from your own server.')
   Future<PushSendResponse> send(Object appId, PushPayload payload) async {
-    final json = await requestJson(
-      config,
-      appPath(appId, '/push/send'),
-      method: 'POST',
-      body: payload.toJson(),
-    );
-
-    return PushSendResponse.fromJson(json);
+    throw clientUnsupported('Push');
   }
 
+  /// Always fails with `CLIENT_UNSUPPORTED`; no request is sent.
+  @Deprecated(
+      'Push installations require a server key and are not available to '
+      'client SDKs in Mozia Core 1.0.')
   Future<InstallationResponse> register(
     Object appId, {
     required String deviceToken,
@@ -26,21 +32,6 @@ class PushApi {
     String? locale,
     String? pushType,
   }) async {
-    final json = await requestJson(
-      config,
-      appPath(appId, '/installations'),
-      method: 'POST',
-      body: <String, dynamic>{
-        'device_token': deviceToken,
-        'device_type': deviceType,
-        if (appUserId != null) 'app_user_id': appUserId,
-        if (appVersion != null) 'app_version': appVersion,
-        if (locale != null) 'locale': locale,
-        if (pushType != null) 'push_type': pushType,
-      },
-    );
-
-    return InstallationResponse.fromJson(json);
+    throw clientUnsupported('Push installations');
   }
 }
-

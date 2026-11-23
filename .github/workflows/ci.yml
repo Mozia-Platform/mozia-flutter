@@ -1,0 +1,89 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - 'phase-0/**'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Analyze, format, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned rather than 'stable': a toolchain that moves under CI turns an unrelated
+      # upstream release into a failing build on an untouched branch.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      # Reported, not enforced. The package has never been `dart format` clean -- CI
+      # flags 8 files, most of them untouched by recent work -- and failing the build
+      # on that would bury the analyze and test signal under pre-existing style debt.
+      # Reformatting the package is its own change, not CI infrastructure.
+      - name: Formatting (reported, not enforced)
+        continue-on-error: true
+        run: dart format --output=none --set-exit-if-changed lib/ test/
+
+      - name: Analyze
+        run: flutter analyze --fatal-infos --fatal-warnings
+
+      - name: Tests
+        run: flutter test --reporter expanded
+
+      # The error classification decides whether a denied subscription is retried
+      # forever or abandoned, so it must stay internal: @visibleForTesting is
+      # analyzer-only and would not keep it out of a consumer's import or the API docs.
+      - name: Error classification is not public API
+        run: |
+          cat > /tmp/leak_probe.dart <<'DART'
+          import 'package:mozia_flutter/mozia_flutter.dart';
+
+          void main() {
+            isPermanentSubscriptionError(Exception('probe'));
+          }
+          DART
+          cp /tmp/leak_probe.dart test/zz_leak_probe.dart
+          if dart analyze test/zz_leak_probe.dart 2>&1 | grep -q "undefined_function"; then
+            echo "ok: the predicates are not exported from the public barrel"
+            rm test/zz_leak_probe.dart
+          else
+            echo "::error::live-query error predicates are importable from the public barrel"
+            rm test/zz_leak_probe.dart
+            exit 1
+          fi
+
+  publish-dry-run:
+    name: Package is publishable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+          cache: true
+
+      - run: flutter pub get
+
+      # Validates the manifest, the layout and what would actually be uploaded.
+      # --dry-run contacts no credentials and publishes nothing.
+      - name: pub publish --dry-run
+        run: dart pub publish --dry-run

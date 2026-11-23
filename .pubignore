@@ -1,0 +1,17 @@
+# pub uses this file INSTEAD of .gitignore, so the .gitignore entries are repeated.
+.dart_tool/
+build/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+.DS_Store
+
+# CI tooling, and CI and local run outputs, that must never ship in the package archive.
+tool/
+ci-results/
+test-results/
+coverage/
+*.log
+.env
+.env.*

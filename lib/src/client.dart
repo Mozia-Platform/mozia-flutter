@@ -10,8 +10,10 @@ import 'push.dart';
 import 'records.dart';
 import 'types.dart';
 
+/// A Mozia client: one entry point per feature, all sharing [config].
 class Mozia {
-  const Mozia({required this.config})
+  /// Creates a client for [config].
+  Mozia({required this.config})
       : auth = AuthApi(config),
         records = RecordsApi(config),
         files = FilesApi(config),
@@ -19,14 +21,29 @@ class Mozia {
         functions = FunctionsApi(config),
         livequery = LiveQueryApi(config);
 
+  /// The server, key and realtime settings every call uses.
   final MoziaConfig config;
+
+  /// App-user signup, login, logout and the current user.
   final AuthApi auth;
+
+  /// Records: queries, reads and writes.
   final RecordsApi records;
+
+  /// Files: upload, list, download and delete.
   final FilesApi files;
+
+  /// Push. Not available to client SDKs in Mozia Core 1.0; see [PushApi].
   final PushApi push;
+
+  /// Cloud Functions. Not available to client SDKs in Mozia Core 1.0; see [FunctionsApi].
   final FunctionsApi functions;
+
+  /// Realtime live queries.
   final LiveQueryApi livequery;
 
+  /// A client identical to this one that sends [sessionToken] as the app user's
+  /// session (`X-Mozia-Session-Token`). Record writes and file uploads need one.
   Mozia withSession(String sessionToken) {
     return Mozia(
       config: config.copyWith(sessionToken: sessionToken),
@@ -34,13 +51,40 @@ class Mozia {
   }
 }
 
+final RegExp _positiveInteger = RegExp(r'^[1-9][0-9]*$');
+
+/// Core binds `{app}` by numeric id. A non-numeric id reaches the database and answers a
+/// code-less 500, so it is refused here, before any request, as `INVALID_ARGUMENT`.
+void checkAppId(Object appId) {
+  final valid = appId is int
+      ? appId > 0
+      : appId is String && _positiveInteger.hasMatch(appId);
+
+  if (!valid) {
+    throw MoziaError(
+      message: 'appId must be a positive integer app id, got "$appId".',
+      status: 0,
+      code: 'INVALID_ARGUMENT',
+    );
+  }
+}
+
 String appPath(Object appId, String path) {
+  checkAppId(appId);
   return '/api/apps/$appId$path';
 }
 
-Uri moziaUri(MoziaConfig config, String path, [Map<String, String>? queryParameters]) {
+Uri moziaUri(MoziaConfig config, String path,
+    [Map<String, String>? queryParameters]) {
+  // Joined, not resolved: `Uri.resolve('/api/...')` replaces the whole path, so a server
+  // mounted under a prefix (`https://host/mozia`) lost the prefix on every request.
   final baseUri = Uri.parse(config.baseUrl);
-  final resolved = baseUri.resolve(path);
+  final prefix = baseUri.path.endsWith('/')
+      ? baseUri.path.substring(0, baseUri.path.length - 1)
+      : baseUri.path;
+  final resolved = baseUri.replace(
+    path: '$prefix${path.startsWith('/') ? path : '/$path'}',
+  );
 
   if (queryParameters == null || queryParameters.isEmpty) {
     return resolved;
@@ -54,7 +98,8 @@ Uri moziaUri(MoziaConfig config, String path, [Map<String, String>? queryParamet
   );
 }
 
-Map<String, String> moziaHeaders(MoziaConfig config, {Map<String, String>? extra}) {
+Map<String, String> moziaHeaders(MoziaConfig config,
+    {Map<String, String>? extra}) {
   final headers = <String, String>{
     'Accept': 'application/json',
     'X-Mozia-App-Key': config.appKey,
@@ -93,16 +138,20 @@ Future<Map<String, dynamic>> requestJson(
 
   switch (method) {
     case 'POST':
-      response = await http.post(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.post(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'PUT':
-      response = await http.put(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.put(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'PATCH':
-      response = await http.patch(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.patch(uri, headers: requestHeaders, body: encodedBody);
       break;
     case 'DELETE':
-      response = await http.delete(uri, headers: requestHeaders, body: encodedBody);
+      response =
+          await http.delete(uri, headers: requestHeaders, body: encodedBody);
       break;
     default:
       response = await http.get(uri, headers: requestHeaders);
@@ -139,11 +188,23 @@ Map<String, dynamic> decodeResponse(http.Response response) {
     return const <String, dynamic>{};
   }
 
-  final decoded = jsonDecode(response.body);
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(response.body);
+  } on FormatException {
+    // A 2xx that is not JSON is not Core talking (a captive portal, a proxy page, a
+    // misrouted base URL). Report it as the SDK's typed error rather than letting a
+    // FormatException escape from a call that promised a MoziaError.
+    throw MoziaError(
+      message: 'The server returned a response that is not JSON.',
+      status: response.statusCode,
+      code: 'INVALID_RESPONSE',
+    );
+  }
+
   if (decoded is Map<String, dynamic>) {
     return decoded;
   }
 
   return <String, dynamic>{'data': decoded};
 }
-

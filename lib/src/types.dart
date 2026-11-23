@@ -1,48 +1,104 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show parseHttpDate;
 import 'package:meta/meta.dart';
 
+/// Where and how a [Mozia] client connects.
 @immutable
 class MoziaConfig {
+  /// Creates a configuration. [reverbKey], [reverbHost] and [reverbPort] are needed only
+  /// for live queries.
   const MoziaConfig({
     required this.serverURL,
     required this.appKey,
     this.sessionToken,
+    this.reverbKey,
+    this.reverbHost,
+    this.reverbPort,
+    this.reverbSecure,
   });
 
+  /// The Core base URL, optionally with a path prefix (`https://example.com/mozia`).
   final String serverURL;
+
+  /// A public app key (`client_key`, `javascript_key` or `dotnet_key`), sent as
+  /// `X-Mozia-App-Key`. Never a server key.
   final String appKey;
+
+  /// The app user's session token, sent as `X-Mozia-Session-Token` when set.
   final String? sessionToken;
 
-  String get baseUrl => serverURL.endsWith('/') ? serverURL.substring(0, serverURL.length - 1) : serverURL;
+  /// The deployment's Reverb app key (`REVERB_APP_KEY`).
+  final String? reverbKey;
 
+  /// The host clients reach Reverb on.
+  final String? reverbHost;
+
+  /// The port clients reach Reverb on.
+  final int? reverbPort;
+
+  /// Whether to use `wss`. Defaults to the scheme of [serverURL].
+  final bool? reverbSecure;
+
+  /// [serverURL] without a trailing slash.
+  String get baseUrl => serverURL.endsWith('/')
+      ? serverURL.substring(0, serverURL.length - 1)
+      : serverURL;
+
+  /// A copy with the given fields replaced.
   MoziaConfig copyWith({
     String? serverURL,
     String? appKey,
     String? sessionToken,
+    String? reverbKey,
+    String? reverbHost,
+    int? reverbPort,
+    bool? reverbSecure,
   }) {
     return MoziaConfig(
       serverURL: serverURL ?? this.serverURL,
       appKey: appKey ?? this.appKey,
       sessionToken: sessionToken ?? this.sessionToken,
+      reverbKey: reverbKey ?? this.reverbKey,
+      reverbHost: reverbHost ?? this.reverbHost,
+      reverbPort: reverbPort ?? this.reverbPort,
+      reverbSecure: reverbSecure ?? this.reverbSecure,
     );
   }
 }
 
+/// The error every SDK call fails with.
+///
+/// [status] is the HTTP status, or `0` when the failure was decided locally and no
+/// request was sent (for example [code] `CLIENT_UNSUPPORTED`). [code] is Core's
+/// machine-readable code (`VALIDATION_ERROR`, `RATE_LIMIT`, ...) when the server sent one.
 class MoziaError implements Exception {
   MoziaError({
     required this.message,
     required this.status,
     this.code,
     this.errors,
+    this.retryAfter,
   });
 
+  /// A human-readable description; never empty.
   final String message;
+
+  /// The HTTP status, or 0 when no HTTP response is involved.
   final int status;
+
+  /// Core's machine-readable code, or an SDK code for local failures.
   final String? code;
+
+  /// Field validation errors, `{field: [messages]}`.
   final Map<String, List<String>>? errors;
 
+  /// How long the server asked the client to wait, from `Retry-After`. Null when the
+  /// response has none; Core 1.0 sends none with its 429 `RATE_LIMIT`.
+  final Duration? retryAfter;
+
+  /// Decodes Core's error envelope from [response]. Never throws.
   factory MoziaError.fromResponse(http.Response response) {
     Map<String, dynamic> body = const <String, dynamic>{};
 
@@ -57,24 +113,70 @@ class MoziaError implements Exception {
       }
     }
 
+    // Type-checked, never cast: a proxy or a misbehaving server can put anything in
+    // these fields, and a failed cast would throw from inside the error path.
+    final message = body['message'];
+    final code = body['code'];
+
     return MoziaError(
-      message: body['message'] as String? ?? 'Request failed: ${response.statusCode}',
+      message: message is String && message.isNotEmpty
+          ? message
+          : 'Request failed: ${response.statusCode}',
       status: response.statusCode,
-      code: body['code'] as String?,
-      errors: ((body['errors'] as Map?)?.map(
-            (key, value) => MapEntry(
-              key.toString(),
-              (value as List).map((item) => item.toString()).toList(),
-            ),
-          )) ??
-          const <String, List<String>>{},
+      code: code is String ? code : null,
+      // Tolerant on purpose. A server that has nothing to say for a field answers
+      // `"errors": []`, and a hard cast to Map turned that into a TypeError thrown
+      // from inside the error path -- the client crashed instead of reporting the
+      // failure it was handed.
+      errors: _parseErrors(body['errors']),
+      retryAfter: _parseRetryAfter(response.headers['retry-after']),
     );
   }
 
+  /// `Retry-After` is either delay-seconds or an HTTP-date (RFC 9110 10.2.3).
+  static Duration? _parseRetryAfter(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+
+    final seconds = int.tryParse(raw.trim());
+    if (seconds != null) {
+      return seconds < 0 ? Duration.zero : Duration(seconds: seconds);
+    }
+
+    try {
+      final delay =
+          parseHttpDate(raw.trim()).difference(DateTime.now().toUtc());
+      return delay.isNegative ? Duration.zero : delay;
+    } on FormatException {
+      return null;
+    }
+  }
+
   @override
-  String toString() => 'MoziaError(status: $status, message: $message, code: $code)';
+  String toString() =>
+      'MoziaError(status: $status, message: $message, code: $code)';
+
+  /// Reads a validation-error map, accepting anything the server might send without
+  /// throwing from inside the error path.
+  static Map<String, List<String>> _parseErrors(Object? raw) {
+    if (raw is! Map) {
+      return const <String, List<String>>{};
+    }
+
+    final parsed = <String, List<String>>{};
+
+    raw.forEach((key, value) {
+      parsed[key.toString()] = value is List
+          ? value.map((item) => item.toString()).toList()
+          : <String>[value.toString()];
+    });
+
+    return parsed;
+  }
 }
 
+/// Pagination metadata of a list response. Every field is optional.
 @immutable
 class PaginationMeta {
   const PaginationMeta({
@@ -95,20 +197,33 @@ class PaginationMeta {
     );
   }
 
+  /// The number of matching rows; absent when the query set `includeTotal: false`.
   final int? total;
+
+  /// The page size applied.
   final int? limit;
+
+  /// The offset applied.
   final int? skip;
+
+  /// Pass as [QueryParams.cursor] for the next page (keyset pagination only).
   final String? nextCursor;
+
+  /// Pass as [QueryParams.cursor] with `cursorDirection: 'before'` for the previous page.
   final String? prevCursor;
 }
 
+/// A page of results with its [meta].
 class PaginatedResponse<T> {
   const PaginatedResponse({
     required this.data,
     this.meta,
   });
 
+  /// The rows of this page.
   final List<T> data;
+
+  /// Pagination metadata, when the server sent it.
   final PaginationMeta? meta;
 
   factory PaginatedResponse.fromJson(
@@ -126,6 +241,7 @@ class PaginatedResponse<T> {
   }
 }
 
+/// Filters, ordering and pagination for [RecordsApi.query].
 @immutable
 class QueryParams {
   const QueryParams({
@@ -140,16 +256,34 @@ class QueryParams {
     this.includeTotalLegacy,
   });
 
+  /// Core's JSON filter, e.g. `{'count': {r'$gte': 2}, 'status': 'active'}`.
   final Map<String, dynamic>? where;
+
+  /// Ordering: `field` or `-field`, comma-separated.
   final String? order;
+
+  /// Page size.
   final int? limit;
+
+  /// Offset. Cannot be combined with [cursor].
   final int? skip;
+
+  /// A [PaginationMeta.nextCursor] or [PaginationMeta.prevCursor] value.
   final String? cursor;
+
+  /// `after` (default) or `before`, sent as `cursorDirection`.
   final String? cursorDirection;
+
+  /// The same, sent as the legacy `cursor_direction`.
   final String? cursorDirectionLegacy;
+
+  /// `false` skips the total count (`meta.total` is then absent).
   final bool? includeTotal;
+
+  /// The same, sent as the legacy `include_total`.
   final bool? includeTotalLegacy;
 
+  /// The query string parameters Core expects.
   Map<String, String> toQueryParameters() {
     return <String, String>{
       if (where != null) 'where': jsonEncode(where),
@@ -158,13 +292,15 @@ class QueryParams {
       if (skip != null) 'skip': '$skip',
       if (cursor != null) 'cursor': cursor!,
       if (cursorDirection != null) 'cursorDirection': cursorDirection!,
-      if (cursorDirectionLegacy != null) 'cursor_direction': cursorDirectionLegacy!,
+      if (cursorDirectionLegacy != null)
+        'cursor_direction': cursorDirectionLegacy!,
       if (includeTotal == false) 'includeTotal': 'false',
       if (includeTotalLegacy == false) 'include_total': 'false',
     };
   }
 }
 
+/// A record of a collection.
 @immutable
 class MoziaRecord {
   const MoziaRecord({
@@ -183,7 +319,8 @@ class MoziaRecord {
       id: (json['id'] as num).toInt(),
       appId: (json['app_id'] as num).toInt(),
       collectionId: (json['collection_id'] as num).toInt(),
-      data: (json['data'] as Map? ?? const <String, dynamic>{}).cast<String, dynamic>(),
+      data: (json['data'] as Map? ?? const <String, dynamic>{})
+          .cast<String, dynamic>(),
       acl: (json['acl'] as Map?)?.cast<String, dynamic>(),
       included: (json['included'] as Map?)?.cast<String, dynamic>(),
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -191,16 +328,32 @@ class MoziaRecord {
     );
   }
 
+  /// The record id.
   final int id;
+
+  /// The app the record belongs to.
   final int appId;
+
+  /// The collection the record belongs to.
   final int collectionId;
+
+  /// The record's fields.
   final Map<String, dynamic> data;
+
+  /// The record ACL, when the server discloses it to the caller.
   final Map<String, dynamic>? acl;
+
+  /// Related records requested with `include`, when present.
   final Map<String, dynamic>? included;
+
+  /// When the record was created.
   final DateTime createdAt;
+
+  /// When the record was last updated.
   final DateTime updatedAt;
 }
 
+/// A stored file's metadata.
 @immutable
 class MoziaFile {
   const MoziaFile({
@@ -223,7 +376,9 @@ class MoziaFile {
       mimeType: json['mime_type'] as String,
       size: (json['size'] as num).toInt(),
       createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at'] as String) : null,
+      updatedAt: json['updated_at'] != null
+          ? DateTime.parse(json['updated_at'] as String)
+          : null,
     );
   }
 
@@ -268,7 +423,9 @@ class SessionInfo {
   factory SessionInfo.fromJson(Map<String, dynamic> json) {
     return SessionInfo(
       id: (json['id'] as num).toInt(),
-      expiresAt: json['expires_at'] != null ? DateTime.parse(json['expires_at'] as String) : null,
+      expiresAt: json['expires_at'] != null
+          ? DateTime.parse(json['expires_at'] as String)
+          : null,
     );
   }
 
@@ -305,13 +462,15 @@ class AuthPayload {
 
   factory AuthPayload.fromJson(Map<String, dynamic> json) {
     return AuthPayload(
-      user: AppUserIdentity.fromJson((json['user'] as Map).cast<String, dynamic>()),
+      user: AppUserIdentity.fromJson(
+          (json['user'] as Map).cast<String, dynamic>()),
       sessionToken: json['session_token'] as String,
       session: json['session'] is Map<String, dynamic>
           ? SessionInfo.fromJson(json['session'] as Map<String, dynamic>)
           : null,
       installation: json['installation'] is Map<String, dynamic>
-          ? InstallationInfo.fromJson(json['installation'] as Map<String, dynamic>)
+          ? InstallationInfo.fromJson(
+              json['installation'] as Map<String, dynamic>)
           : null,
     );
   }
@@ -354,7 +513,8 @@ class MeResponse {
     final data = (json['data'] as Map).cast<String, dynamic>();
     return MeResponse(
       success: json['success'] as bool? ?? false,
-      user: AppUserIdentity.fromJson((data['user'] as Map).cast<String, dynamic>()),
+      user: AppUserIdentity.fromJson(
+          (data['user'] as Map).cast<String, dynamic>()),
     );
   }
 
@@ -380,45 +540,80 @@ class LogoutResponse {
   final String? message;
 }
 
+/// Optional device metadata recorded against the session and used to create or
+/// update a push installation. Only these three fields are accepted by the server.
+@immutable
+class DeviceInfo {
+  const DeviceInfo({this.deviceName, this.os, this.browser});
+
+  final String? deviceName;
+  final String? os;
+  final String? browser;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (deviceName != null) 'device_name': deviceName,
+        if (os != null) 'os': os,
+        if (browser != null) 'browser': browser,
+      };
+}
+
+/// App-user signup payload.
+///
+/// Everything but [deviceInfo] is required, and [passwordConfirmation] is not a
+/// formality: the server validates `password` with `confirmed`, so a signup without
+/// it is rejected with 422 rather than quietly accepted.
 @immutable
 class SignupParams {
   const SignupParams({
-    this.email,
-    this.username,
+    required this.name,
+    required this.email,
     required this.password,
-    this.data,
+    required this.passwordConfirmation,
+    this.deviceInfo,
   });
 
-  final String? email;
-  final String? username;
+  final String name;
+  final String email;
   final String password;
-  final Map<String, dynamic>? data;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        if (email != null) 'email': email,
-        if (username != null) 'username': username,
-        'password': password,
-        if (data != null) 'data': data,
-      };
+  /// Must equal [password]. Sent as `password_confirmation`.
+  final String passwordConfirmation;
+  final DeviceInfo? deviceInfo;
+
+  Map<String, dynamic> toJson() {
+    final device = deviceInfo?.toJson();
+
+    return <String, dynamic>{
+      'name': name,
+      'email': email,
+      'password': password,
+      'password_confirmation': passwordConfirmation,
+      if (device != null && device.isNotEmpty) 'device_info': device,
+    };
+  }
 }
 
 @immutable
 class LoginParams {
   const LoginParams({
-    this.email,
-    this.username,
+    required this.email,
     required this.password,
+    this.deviceInfo,
   });
 
-  final String? email;
-  final String? username;
+  final String email;
   final String password;
+  final DeviceInfo? deviceInfo;
 
-  Map<String, dynamic> toJson() => <String, dynamic>{
-        if (email != null) 'email': email,
-        if (username != null) 'username': username,
-        'password': password,
-      };
+  Map<String, dynamic> toJson() {
+    final device = deviceInfo?.toJson();
+
+    return <String, dynamic>{
+      'email': email,
+      'password': password,
+      if (device != null && device.isNotEmpty) 'device_info': device,
+    };
+  }
 }
 
 @immutable
@@ -465,7 +660,8 @@ class Installation {
       platform: json['platform'] as String?,
       token: json['token'] as String?,
       userId: (json['user_id'] as num?)?.toInt(),
-      channels: (json['channels'] as List?)?.map((item) => item.toString()).toList(),
+      channels:
+          (json['channels'] as List?)?.map((item) => item.toString()).toList(),
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -503,7 +699,8 @@ class PushSendResponse {
 
   factory PushSendResponse.fromJson(Map<String, dynamic> json) {
     return PushSendResponse(
-      data: PushSendResult.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      data: PushSendResult.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
     );
   }
 
@@ -516,7 +713,8 @@ class InstallationResponse {
 
   factory InstallationResponse.fromJson(Map<String, dynamic> json) {
     return InstallationResponse(
-      data: Installation.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      data:
+          Installation.fromJson((json['data'] as Map).cast<String, dynamic>()),
     );
   }
 
@@ -540,7 +738,8 @@ class FunctionResponse {
 
   factory FunctionResponse.fromJson(Map<String, dynamic> json) {
     return FunctionResponse(
-      data: FunctionResult.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      data: FunctionResult.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
     );
   }
 
@@ -583,7 +782,8 @@ class FileListResponse {
   factory FileListResponse.fromJson(Map<String, dynamic> json) {
     return FileListResponse(
       data: ((json['data'] as List?) ?? const [])
-          .map((item) => MoziaFile.fromJson((item as Map).cast<String, dynamic>()))
+          .map((item) =>
+              MoziaFile.fromJson((item as Map).cast<String, dynamic>()))
           .toList(),
       meta: json['meta'] is Map<String, dynamic>
           ? PaginationMeta.fromJson(json['meta'] as Map<String, dynamic>)
@@ -622,7 +822,8 @@ class LiveQuerySubscribeResponse {
 
   factory LiveQuerySubscribeResponse.fromJson(Map<String, dynamic> json) {
     return LiveQuerySubscribeResponse(
-      data: LiveQuerySubscriptionPayload.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      data: LiveQuerySubscriptionPayload.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
     );
   }
 
