@@ -4,7 +4,7 @@ import 'unsupported.dart';
 /// Cloud Functions are not available to client SDKs in Mozia Core 1.0.
 ///
 /// Core serves `/functions` only to a server (REST) key or a dashboard session, and
-/// cloud code is disabled by default (`CLOUD_CODE_DISABLED`). [invoke] is kept for source
+/// cloud code is disabled by default (`CLOUD_CODE_DISABLED`). `invoke` is kept for source
 /// compatibility and fails locally, without a request, with a [MoziaError] whose code is
 /// `CLIENT_UNSUPPORTED` and status is 0.
 class FunctionsApi {
