@@ -399,6 +399,9 @@ jobs:
               sleep 1
             done
             cd - > /dev/null
+            # Core allows 10 app signups a minute per IP. Phase 1 (about 25 s) spent part of
+            # that budget, and this run signs up two more users: wait for a fresh window.
+            sleep 65
             export MOZIA_LIVE_URL=http://127.0.0.1:8143
             export MOZIA_LIVE_PROVISION=~/live/prov-a.json MOZIA_LIVE_PROVISION_B=~/live/prov-b.json
             export MOZIA_LIVE_EXPECT_REALTIME_UNAVAILABLE=1
