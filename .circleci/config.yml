@@ -2,7 +2,10 @@
 #
 # Checks: formatting (enforced, whole package), analyze --fatal-infos, the offline tests with
 # JUnit results and a count gate, a leak probe for internal API, and `pub publish --dry-run`
-# (validates the archive; uploads nothing, needs no credentials). The live suite against a
+# (validates the archive; uploads nothing, needs no credentials). Analyze and tests run on
+# two toolchains: the SDK lower bound (Flutter 3.24.0 / Dart 3.5.0) and a pinned current
+# stable. An Android consumer job builds a debug APK of a minimal app that depends on the
+# package by path. The live suite against a
 # real Mozia Core is a separate, opt-in job: it runs only when a pipeline is triggered with
 # `run_live: true` and the project provides MOZIA_LIVE_* variables (see test/live).
 #
@@ -18,26 +21,41 @@ parameters:
     type: boolean
     default: false
 
-# Flutter 3.24.0 (Dart 3.5.0) = the package's SDK lower bound. Pinned by digest so the
-# image cannot change under an untouched branch.
+# Images are pinned by version AND index digest so they cannot change under an untouched
+# branch. To move "stable", update the tag, the digest and the toolchain string together.
 executors:
+  # Flutter 3.24.0 (Dart 3.5.0) = the package's SDK lower bound.
   flutter:
     docker:
       - image: ghcr.io/cirruslabs/flutter:3.24.0@sha256:eeef49aa71066f71c5b53962ff957f6edd84949da6496ea432f7f455db220b08
     resource_class: small
+  # Flutter 3.44.0 (Dart 3.12.0) = current stable when this was pinned (2026-11-23).
+  # The image includes the Android SDK.
+  flutter-stable:
+    parameters:
+      size:
+        type: string
+        default: small
+    docker:
+      - image: ghcr.io/cirruslabs/flutter:3.44.0@sha256:46691e311715845de03a3ba4753a475476936805b29431b1f00f1816981033f8
+    resource_class: << parameters.size >>
 
 commands:
   pub-get:
+    parameters:
+      toolchain:
+        type: string
+        default: "3.24.0"
     steps:
       - restore_cache:
           keys:
             # No pubspec.lock is committed (a library), so the key is the manifest + toolchain.
-            - pub-v2-flutter3.24.0-{{ checksum "pubspec.yaml" }}
+            - pub-v2-flutter<< parameters.toolchain >>-{{ checksum "pubspec.yaml" }}
       - run:
           name: flutter pub get
           command: flutter pub get
       - save_cache:
-          key: pub-v2-flutter3.24.0-{{ checksum "pubspec.yaml" }}
+          key: pub-v2-flutter<< parameters.toolchain >>-{{ checksum "pubspec.yaml" }}
           paths:
             - ~/.pub-cache
       - run:
@@ -58,10 +76,18 @@ commands:
 
 jobs:
   analyze-and-test:
-    executor: flutter
+    parameters:
+      flutter:
+        type: executor
+        default: flutter
+      toolchain:
+        type: string
+        default: "3.24.0"
+    executor: << parameters.flutter >>
     steps:
       - checkout
-      - pub-get
+      - pub-get:
+          toolchain: << parameters.toolchain >>
       - run:
           name: Formatting (enforced)
           command: dart format --output=none --set-exit-if-changed .
@@ -108,7 +134,7 @@ jobs:
           path: ~/ci-results/junit
       - store_artifacts:
           path: ~/ci-results
-          destination: analyze-and-test
+          destination: analyze-and-test-<< parameters.toolchain >>
 
   publish-dry-run:
     executor: flutter
@@ -130,6 +156,44 @@ jobs:
       - store_artifacts:
           path: ~/ci-results
           destination: publish-dry-run
+
+  # A minimal Flutter app (flutter create --platforms=android) that depends on the package
+  # by path, analyzed and built as a debug APK; the APK's Dart kernel must contain the
+  # package's libraries. Gradle needs more memory than `small` offers.
+  android-consumer-build:
+    executor:
+      name: flutter-stable
+      size: large
+    steps:
+      - checkout
+      - run:
+          name: Record the environment
+          command: |
+            set -euo pipefail
+            mkdir -p ~/ci-results
+            {
+              echo "commit:     ${CIRCLE_SHA1:-}"
+              echo "os:         $(uname -srm)"
+              echo "flutter:    $(flutter --version | head -1)"
+              echo "java:       $(java -version 2>&1 | head -1)"
+              echo "android:    ${ANDROID_HOME:-${ANDROID_SDK_ROOT:-unset}}"
+            } | tee ~/ci-results/environment.txt
+      - restore_cache:
+          keys:
+            - gradle-v1-flutter3.44.0
+      - run:
+          name: Create, analyze and build the Android consumer (flutter build apk --debug)
+          command: |
+            set -euo pipefail
+            tool/ci_android_consumer.sh ~/consumer 2>&1 | tee ~/ci-results/android-consumer.txt
+      - save_cache:
+          key: gradle-v1-flutter3.44.0
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+      - store_artifacts:
+          path: ~/ci-results
+          destination: android-consumer-build
 
   # Opt-in. Needs a reachable Mozia Core 1.0 with Reverb, and project variables:
   # MOZIA_LIVE_PROVISION_JSON (the provisioned app as JSON, see test/live),
@@ -175,7 +239,17 @@ workflows:
                 - main
                 - develop
                 - /^(phase-0|fix|feat|chore|ci|security|brand|docs|remediation)\/.+/
+      - analyze-and-test:
+          name: analyze-and-test-stable
+          flutter: flutter-stable
+          toolchain: "3.44.0"
+          filters: *review-branches
       - publish-dry-run:
+          filters: *review-branches
+      # Only after the package itself analyzes and tests on the same toolchain.
+      - android-consumer-build:
+          requires:
+            - analyze-and-test-stable
           filters: *review-branches
 
   live:
