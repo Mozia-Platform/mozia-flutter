@@ -1,17 +1,17 @@
 # mozia_flutter
 
-The Dart and Flutter client for Mozia Core 1.0: app-user auth, records with queries and ACLs,
+The Dart and Flutter client for Mozia Core: app-user auth, records with queries and ACLs,
 files, and realtime live queries over Laravel Reverb.
 
 It is pure Dart (no platform channels or native code) and talks to Core's REST API and its
-Pusher-protocol WebSocket. Version 0.2.0 was verified against Mozia Core 1.0.0 on
-PostgreSQL 16 with Reverb.
+Pusher-protocol WebSocket. It works with Mozia Core 1.0.0 and later; version 1.0.0 was
+qualified against Mozia Core 1.1.0 (tag `v1.1.0`) with Reverb.
 
 ## Installation
 
 ```yaml
 dependencies:
-  mozia_flutter: ^0.2.0
+  mozia_flutter: ^1.0.0
 ```
 
 or `dart pub add mozia_flutter` (`flutter pub add mozia_flutter` in a Flutter app).
@@ -91,14 +91,14 @@ Every failure is a `MoziaError`:
 | `code` | Core's code (`VALIDATION_ERROR`, `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `RATE_LIMIT`, `PAYLOAD_TOO_LARGE`, `REALTIME_UNAVAILABLE`, ...) or an SDK code such as `CLIENT_UNSUPPORTED` |
 | `message` | Human-readable; never null |
 | `errors` | Field validation errors (`{field: [messages]}`) |
-| `retryAfter` | The `Retry-After` delay, when the server sends one (Core 1.0's 429 does not) |
+| `retryAfter` | The `Retry-After` delay, when the server sends one (Core 1.1 does with its 429) |
 
 App ids must be positive integers (`1` or `'1'`); anything else fails locally with
-`INVALID_ARGUMENT`, because Core answers a non-numeric id with a code-less 500.
+`INVALID_ARGUMENT`, because Core addresses apps by numeric id only.
 
 ## Push and Cloud Functions are not available to client SDKs
 
-In Mozia Core 1.0, push (`/push/send`), push installations and Cloud Functions are served only
+In Mozia Core 1.0 and 1.1, push (`/push/send`), push installations and Cloud Functions are served only
 to a server key or a dashboard session, and Core answers 501 `PUSH_UNAVAILABLE` / 503
 `CLOUD_CODE_DISABLED` even then. A client must never hold a server key, so `push.send`,
 `push.register` and `functions.invoke` are deprecated and fail immediately, **without sending a
@@ -107,7 +107,7 @@ your own server.
 
 ## Live queries
 
-Realtime is **Beta** in Mozia Core 1.0: delivery is best effort and at most once, and there is
+Realtime is **Beta** in Mozia Core 1.0 and 1.1: delivery is best effort and at most once, and there is
 no replay. It needs a Pusher-protocol transport (Laravel Reverb) on the deployment. Set the
 Reverb connection explicitly. There are no defaults, and `subscribe` fails with
 `REALTIME_NOT_CONFIGURED` without them:

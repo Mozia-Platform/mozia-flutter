@@ -1,4 +1,4 @@
-/// The Dart and Flutter client for Mozia Core 1.0.
+/// The Dart and Flutter client for Mozia Core (1.0 and 1.1).
 ///
 /// Create a [Mozia] client with a [MoziaConfig] holding a public app key, sign an app user
 /// in with [AuthApi.login], and use the session client from [Mozia.withSession] for

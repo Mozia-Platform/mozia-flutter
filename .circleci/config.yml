@@ -27,8 +27,8 @@ parameters:
     description: Run the live suite against a disposable Mozia Core (manual pipeline + approval).
   core_sha:
     type: string
-    # Mozia-Platform/mozia-core main = Core 1.0.0 (3fd73f4).
-    default: 3fd73f4da3985c2c58a77a368c12f2d37638c1ef
+    # Mozia Core v1.1.0 (tag object ae5069a -> d0b4a8c), the release 1.0.0 is qualified on.
+    default: d0b4a8c5ed8b2c05782d2fd775a4f3301c1eaf46
     description: Exact mozia-core commit the live job boots.
 
 # Images are pinned by version AND index digest so they cannot change under an untouched

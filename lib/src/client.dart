@@ -33,10 +33,10 @@ class Mozia {
   /// Files: upload, list, download and delete.
   final FilesApi files;
 
-  /// Push. Not available to client SDKs in Mozia Core 1.0; see [PushApi].
+  /// Push. Not available to client SDKs; see [PushApi].
   final PushApi push;
 
-  /// Cloud Functions. Not available to client SDKs in Mozia Core 1.0; see [FunctionsApi].
+  /// Cloud Functions. Not available to client SDKs; see [FunctionsApi].
   final FunctionsApi functions;
 
   /// Realtime live queries.

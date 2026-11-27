@@ -1,8 +1,8 @@
-// LIVE integration against a running Mozia Core 1.0 (PostgreSQL + Reverb). Real HTTP and
+// LIVE integration against a running Mozia Core 1.0 or 1.1 (PostgreSQL + Reverb). Real HTTP and
 // a real WebSocket; nothing is mocked.
 //
 // Skipped unless MOZIA_LIVE_PROVISION is set, so `flutter test` stays offline and
-// deterministic. The suite does NOT create its own operator: Core 1.0 disables dashboard
+// deterministic. The suite does NOT create its own operator: Core disables dashboard
 // registration by default, so the app, its client key and its collections are provisioned
 // beforehand (by an operator, `mozia:bootstrap-admin`, or a disposable instance) and
 // handed over as JSON:

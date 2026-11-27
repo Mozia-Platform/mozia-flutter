@@ -1,7 +1,7 @@
 import 'types.dart';
 import 'unsupported.dart';
 
-/// Push notifications are not available to client SDKs in Mozia Core 1.0.
+/// Push notifications are not available to client SDKs (Mozia Core 1.0 and 1.1).
 ///
 /// Core serves `POST /push/send` and `/installations` only to a server (REST) key or a
 /// dashboard session, and a client must never hold a server key. Both methods are kept
@@ -14,7 +14,7 @@ class PushApi {
 
   /// Always fails with `CLIENT_UNSUPPORTED`; no request is sent.
   @Deprecated('Push requires a server key and is not available to client SDKs '
-      'in Mozia Core 1.0. Send push from your own server.')
+      'Send push from your own server.')
   Future<PushSendResponse> send(Object appId, PushPayload payload) async {
     throw clientUnsupported('Push');
   }
@@ -22,7 +22,7 @@ class PushApi {
   /// Always fails with `CLIENT_UNSUPPORTED`; no request is sent.
   @Deprecated(
       'Push installations require a server key and are not available to '
-      'client SDKs in Mozia Core 1.0.')
+      'client SDKs.')
   Future<InstallationResponse> register(
     Object appId, {
     required String deviceToken,
