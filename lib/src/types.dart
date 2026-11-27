@@ -95,7 +95,7 @@ class MoziaError implements Exception {
   final Map<String, List<String>>? errors;
 
   /// How long the server asked the client to wait, from `Retry-After`. Null when the
-  /// response has none; Core 1.0 sends none with its 429 `RATE_LIMIT`.
+  /// response has none. Core 1.1 sends it with its 429 `RATE_LIMIT`.
   final Duration? retryAfter;
 
   /// Decodes Core's error envelope from [response]. Never throws.

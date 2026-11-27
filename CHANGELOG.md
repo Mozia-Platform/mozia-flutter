@@ -1,11 +1,22 @@
 # Changelog
 
-All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking change bumps the
-**minor** version.
+All notable changes to `mozia_flutter` are documented here. The package follows semantic
+versioning: from 1.0.0, a breaking change bumps the **major** version.
 
-## [0.2.0] — unreleased
+## [1.0.0]
 
-**Not published.** Verified against Mozia Core 1.0.0 (PostgreSQL 16, Reverb).
+**First public release** on pub.dev. It works with Mozia Core 1.0.0 and later and was qualified
+against Mozia Core **1.1.0** (tag `v1.1.0`): unit tests, `flutter analyze`, and the live suite
+against a disposable Core 1.1.0 with Reverb (34 tests, including a server without a broadcast
+transport). 0.2.0 was never published; its changes, listed below relative to the unpublished
+0.1.0, ship in 1.0.0.
+
+### Changed since 0.2.0
+
+- Version 1.0.0; the realtime handshake reports `version=1.0.0`.
+- Messages of `CLIENT_UNSUPPORTED` errors and of the deprecated push and functions methods no
+  longer name a Core version.
+- `MoziaError.retryAfter` is filled on Core 1.1's 429 `RATE_LIMIT`, which carries `Retry-After`.
 
 ### Breaking
 
@@ -44,8 +55,7 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 - Optional named `acl` on `records.create`, `records.update` and `records.patch`. Without it a
   record created through an app-user session is owner-scoped and invisible to everyone else.
 - `files.downloadBytes`, which carries the configured app key and session.
-- `MoziaError.retryAfter` from `Retry-After` when the server sends one (Core 1.0's 429
-  `RATE_LIMIT` does not, so it is null there).
+- `MoziaError.retryAfter` from `Retry-After` when the server sends one.
 - Optional `acl` on `files.upload` / `files.uploadBytes`, and a local 50 MiB limit
   (`FilesApi.maxUploadBytes`, Core's) that fails with `PAYLOAD_TOO_LARGE` before any request.
 - `example/example.dart`, NOTICE, and package topics.
@@ -91,5 +101,5 @@ All notable changes to `mozia_flutter` are documented here. Pre-1.0, a breaking 
 
 ### Server requirement
 
-Needs a server with the collection permission model (FIX-02B / FIX-02B.1). Subscribing to a
-collection that has not been granted read answers 404.
+Needs Mozia Core 1.0.0 or later (qualified against 1.1.0). Subscribing to a collection that has
+not been granted read answers 404.

@@ -42,8 +42,7 @@ Matcher _unsupported(String feature) => isA<MoziaError>()
     .having(
       (e) => e.message,
       'message',
-      '$feature requires a server key and is not available to client SDKs '
-          'in Mozia Core 1.0.',
+      '$feature requires a server key and is not available to client SDKs.',
     );
 
 void main() {
