@@ -71,6 +71,28 @@ void main() {
       expect(error.message, 'Request failed: 400');
     });
 
+    test('a code-less 409 falls back to CONFLICT', () {
+      final empty = MoziaError.fromResponse(http.Response('', 409));
+      final html = MoziaError.fromResponse(
+        http.Response('<html><body>Conflict</body></html>', 409),
+      );
+
+      expect(empty.status, 409);
+      expect(empty.code, 'CONFLICT');
+      expect(html.code, 'CONFLICT');
+    });
+
+    test('a 409 with a body code keeps it', () {
+      final error = MoziaError.fromResponse(http.Response(
+        '{"success":false,"message":"Record is still referenced.",'
+        '"code":"RELATION_DELETE_RESTRICTED"}',
+        409,
+      ));
+
+      expect(error.code, 'RELATION_DELETE_RESTRICTED');
+      expect(error.message, 'Record is still referenced.');
+    });
+
     test('Retry-After in seconds is exposed on a 429', () {
       final error = MoziaError.fromResponse(http.Response(
         '{"success":false,"message":"Too Many Attempts.","code":"RATE_LIMIT"}',

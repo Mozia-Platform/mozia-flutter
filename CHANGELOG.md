@@ -31,6 +31,9 @@ written, not yet run in CI; no live run against Core 1.1.2).
 
 ### Added
 
+- **A 409 without a body code reports `MoziaError.code` `CONFLICT`** (parity with JS, iOS and
+  Android). Core itself sends `RELATION_DELETE_RESTRICTED` on a restricted delete; other code-less
+  refusals still leave `code` null.
 - **`MoziaRecord.readable`** (`bool`, default `true`): `false` on a Core 1.1.2 write receipt
   (`{id, app_id, collection_id, readable:false, created_at, updated_at}`, no `data`), so an app
   can tell a withheld body from an empty record. Only the JSON boolean `false` counts. The new

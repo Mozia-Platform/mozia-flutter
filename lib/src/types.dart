@@ -125,7 +125,13 @@ class MoziaError implements Exception {
           ? message
           : 'Request failed: ${response.statusCode}',
       status: response.statusCode,
-      code: code is String ? code : null,
+      // A 409 without a code (a proxy, an older Core) still reads as a conflict; every
+      // other code-less refusal keeps `code` null.
+      code: code is String
+          ? code
+          : response.statusCode == 409
+              ? 'CONFLICT'
+              : null,
       // Tolerant on purpose. A server that has nothing to say for a field answers
       // `"errors": []`, and a hard cast to Map turned that into a TypeError thrown
       // from inside the error path -- the client crashed instead of reporting the
