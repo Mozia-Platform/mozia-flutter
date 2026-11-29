@@ -70,12 +70,13 @@ final _invalidResponse = throwsA(
 
 void main() {
   group('write receipt', () {
-    test('create decodes to an empty record without crashing', () async {
+    test('create decodes to an empty, unreadable record', () async {
       final res = await _respond(201, _receipt, () {
         return _records.create(1, 2, <String, dynamic>{'title': 't'});
       });
 
       final record = res.data;
+      expect(record.readable, isFalse);
       expect(record.id, 9);
       expect(record.appId, 1);
       expect(record.collectionId, 2);
@@ -93,8 +94,40 @@ void main() {
         return _records.patch(1, 2, 9, <String, dynamic>{'title': 't'});
       });
 
+      expect(updated.data.readable, isFalse);
       expect(updated.data.data, isEmpty);
+      expect(patched.data.readable, isFalse);
       expect(patched.data.data, isEmpty);
+    });
+
+    test('a readable body without the flag is readable', () async {
+      final res = await _respond(201, _one(_row(3, {'title': 't'})), () {
+        return _records.create(1, 2, <String, dynamic>{'title': 't'});
+      });
+
+      expect(res.data.readable, isTrue);
+      expect(res.data.data, <String, dynamic>{'title': 't'});
+    });
+
+    test('only the boolean false marks a receipt', () async {
+      final flaggedTrue = await _get({..._row(1, {}), 'readable': true});
+      final flaggedString = await _get({..._row(1, {}), 'readable': 'false'});
+
+      expect(flaggedTrue.readable, isTrue);
+      expect(flaggedString.readable, isTrue);
+    });
+
+    test('a constructed record defaults to readable', () {
+      final record = MoziaRecord(
+        id: 1,
+        appId: 1,
+        collectionId: 2,
+        data: const <String, dynamic>{},
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+
+      expect(record.readable, isTrue);
     });
   });
 

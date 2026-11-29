@@ -76,7 +76,10 @@ too, and Core applies the record or file ACL on top of both.
 - `push`: `send`, `register`, and `functions`: `invoke`. These are **deprecated and always
   fail**; see below.
 
-A record whose keys are exactly `"0"`, `"1"`, ...
+With Core 1.1.2, a create, update or patch by a caller that may write a record but not read
+it (a write-only ACL grant, a write-only "inbox" collection) returns a receipt:
+`record.readable` is `false`, `data` is empty and `acl`/`included` are null. That does not
+mean the record is empty; keep what you sent. A record whose keys are exactly `"0"`, `"1"`, ...
 can arrive from Core as a JSON list; the SDK decodes it back to that index-keyed map. A body
 that is not a record fails with `MoziaError` code `INVALID_RESPONSE`.
 

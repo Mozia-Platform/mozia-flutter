@@ -24,6 +24,13 @@ written, not yet run in CI; no live run against Core 1.1.2).
   live-query stream as a `MoziaError` with status 0) instead of a `TypeError` or
   `FormatException`.
 
+### Added
+
+- **`MoziaRecord.readable`** (`bool`, default `true`): `false` on a Core 1.1.2 write receipt
+  (`{id, app_id, collection_id, readable:false, created_at, updated_at}`, no `data`), so an app
+  can tell a withheld body from an empty record. Only the JSON boolean `false` counts. The new
+  constructor parameter is named and optional, so existing code compiles unchanged.
+
 ## [1.0.0]
 
 **First public release** on pub.dev. It works with Mozia Core 1.0.0 and later and was qualified

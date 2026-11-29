@@ -6,7 +6,10 @@ import 'types.dart';
 /// Reads with a public key alone need the collection opened to public keys; writes need
 /// an app-user session ([Mozia.withSession]) and app-user permissions on the collection.
 ///
-/// A body that is not a record fails with [MoziaError] code `INVALID_RESPONSE`.
+/// A create, update or patch by a caller that may write the record but not read it
+/// resolves to a receipt: [MoziaRecord.readable] is `false` and [MoziaRecord.data] is
+/// empty (Core 1.1.2). A body that is not a record fails with [MoziaError] code
+/// `INVALID_RESPONSE`.
 class RecordsApi {
   /// Creates the API for [config]; normally reached through [Mozia.records].
   const RecordsApi(this.config);

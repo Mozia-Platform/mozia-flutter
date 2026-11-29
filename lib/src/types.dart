@@ -314,13 +314,14 @@ class MoziaRecord {
     this.included,
     required this.createdAt,
     required this.updatedAt,
+    this.readable = true,
   });
 
   /// Decodes Core's `RecordResource`, or the write receipt Core 1.1.2 returns instead.
   ///
   /// `data`, `acl` and `included` may arrive as JSON lists (PHP sends a map whose keys are
   /// exactly `0..n-1` as a list); they are decoded as index-keyed maps. A receipt has no
-  /// `data`, which decodes as an empty map.
+  /// `data`, which decodes as an empty map with [readable] `false`.
   factory MoziaRecord.fromJson(Map<String, dynamic> json) {
     return MoziaRecord(
       id: (json['id'] as num).toInt(),
@@ -331,6 +332,8 @@ class MoziaRecord {
       included: normalizeIncluded(json['included']),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
+      // Only the boolean `false` marks a receipt; Core never sends the flag otherwise.
+      readable: json['readable'] != false,
     );
   }
 
@@ -357,6 +360,15 @@ class MoziaRecord {
 
   /// When the record was last updated.
   final DateTime updatedAt;
+
+  /// `false` when Core withheld the record's content.
+  ///
+  /// Core 1.1.2 answers a create, update or patch by a caller that may write the record but
+  /// not read it (a write-only ACL grant, a write-only "inbox" collection) with a receipt:
+  /// the record's identity and timestamps only. [data] is then empty and [acl] and
+  /// [included] are null. That does not mean the record is empty: keep what you sent, or
+  /// read the record with a principal that may. `true` for every other response.
+  final bool readable;
 }
 
 /// A stored file's metadata.
