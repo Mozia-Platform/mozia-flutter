@@ -330,8 +330,8 @@ class MoziaRecord {
       data: asObject(json['data']),
       acl: asObjectOrNull(json['acl']),
       included: normalizeIncluded(json['included']),
-      createdAt: DateTime.parse(json['created_at'] as String),
-      updatedAt: DateTime.parse(json['updated_at'] as String),
+      createdAt: _recordTime(json['created_at']),
+      updatedAt: _recordTime(json['updated_at']),
       // Only the boolean `false` marks a receipt; Core never sends the flag otherwise.
       readable: json['readable'] != false,
     );
@@ -355,10 +355,12 @@ class MoziaRecord {
   /// Related records requested with `include`, when present.
   final Map<String, dynamic>? included;
 
-  /// When the record was created.
+  /// When the record was created. The epoch (`DateTime.fromMillisecondsSinceEpoch(0)`)
+  /// when Core sent `null`, as for rows imported without timestamps; records written
+  /// through the API always have one.
   final DateTime createdAt;
 
-  /// When the record was last updated.
+  /// When the record was last updated; the epoch when Core sent `null`, as [createdAt].
   final DateTime updatedAt;
 
   /// `false` when Core withheld the record's content.
@@ -369,6 +371,16 @@ class MoziaRecord {
   /// [included] are null. That does not mean the record is empty: keep what you sent, or
   /// read the record with a principal that may. `true` for every other response.
   final bool readable;
+}
+
+/// A record timestamp. Core may send `null` for rows imported without timestamps (SDK
+/// response contract §2.1); that decodes as the epoch, the same fallback a realtime event
+/// without timestamps gets, instead of failing the record and with it the whole page.
+DateTime _recordTime(Object? value) {
+  if (value == null) {
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+  return DateTime.parse(value as String);
 }
 
 /// A stored file's metadata.

@@ -24,6 +24,11 @@ written, not yet run in CI; no live run against Core 1.1.2).
   live-query stream as a `MoziaError` with status 0) instead of a `TypeError` or
   `FormatException`.
 
+- **A `null` `created_at`/`updated_at` no longer fails the record.** Core may send `null` for rows
+  imported without timestamps; `MoziaRecord.createdAt`/`updatedAt` are then the epoch
+  (`DateTime.fromMillisecondsSinceEpoch(0)`), the fallback realtime events already used
+  (documented fallback, contract §2.1).
+
 ### Added
 
 - **`MoziaRecord.readable`** (`bool`, default `true`): `false` on a Core 1.1.2 write receipt

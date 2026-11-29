@@ -255,6 +255,49 @@ void main() {
     });
   });
 
+  group('null timestamps', () {
+    final nullStamps = <String, dynamic>{
+      ..._row(1, {'t': 1}),
+      'created_at': null,
+      'updated_at': null,
+    };
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+
+    test('decode as the epoch on show', () async {
+      final record = await _get(nullStamps);
+
+      expect(record.createdAt, epoch);
+      expect(record.updatedAt, epoch);
+      expect(record.data, <String, dynamic>{'t': 1});
+    });
+
+    test('do not fail the page', () async {
+      final page = await _respond(
+        200,
+        <String, dynamic>{
+          'success': true,
+          'data': [nullStamps, _row(2, {})],
+        },
+        () => _records.query(1, 2),
+      );
+
+      expect(page.data.map((r) => r.id), [1, 2]);
+      expect(page.data[0].createdAt, epoch);
+    });
+
+    test('decode on a realtime event', () {
+      final event = MoziaLiveQueryEvent.fromJson(1, <String, dynamic>{
+        'subscription_id': 'sub-1',
+        'type': 'record.updated',
+        'collection_id': 2,
+        'record': {'id': 1, 'data': {}, 'created_at': null, 'updated_at': null},
+        'timestamp': '2026-11-29T10:00:00.000000Z',
+      });
+
+      expect(event.record.createdAt, epoch);
+    });
+  });
+
   group('shape errors are MoziaErrors', () {
     test('a record without an id', () async {
       final call = _respond(200, _one(_row(1, {})..remove('id')), () {
