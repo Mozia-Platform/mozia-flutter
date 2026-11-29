@@ -36,7 +36,7 @@ class FilesApi {
       },
     );
 
-    return FileListResponse.fromJson(json);
+    return decodeShape(() => FileListResponse.fromJson(json), 200);
   }
 
   /// Uploads [file]. Files over [maxUploadBytes] fail locally with
@@ -92,7 +92,10 @@ class FilesApi {
     final response = await http.Response.fromStream(streamedResponse);
     final json = decodeResponse(response);
 
-    return FileResponse.fromJson(json);
+    return decodeShape(
+      () => FileResponse.fromJson(json),
+      response.statusCode,
+    );
   }
 
   /// Downloads a file's bytes with the configured key and session.

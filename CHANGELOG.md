@@ -22,7 +22,9 @@ written, not yet run in CI; no live run against Core 1.1.2).
 - **A record body without the expected shape is a `MoziaError`.** A missing id or a timestamp
   that is not a date fails `RecordsApi` calls with `INVALID_RESPONSE` (and is reported on the
   live-query stream as a `MoziaError` with status 0) instead of a `TypeError` or
-  `FormatException`.
+  `FormatException`. The same now holds for `AuthApi` (`signup`, `login`, `logout`, `me`) and
+  `FilesApi` (`list`, `upload`, `uploadBytes`), whose hard `as Map`/`as List` casts let a
+  `TypeError` escape on a malformed 2xx body.
 
 - **A `null` `created_at`/`updated_at` no longer fails the record.** Core may send `null` for rows
   imported without timestamps; `MoziaRecord.createdAt`/`updatedAt` are then the epoch

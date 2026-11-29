@@ -2,6 +2,9 @@ import 'client.dart';
 import 'types.dart';
 
 /// App-user authentication. Every method works with the public app key alone.
+///
+/// A success body without the documented shape fails with [MoziaError] code
+/// `INVALID_RESPONSE`, never a `TypeError`.
 class AuthApi {
   /// Creates the API for [config]; normally reached through [Mozia.auth].
   const AuthApi(this.config);
@@ -18,7 +21,7 @@ class AuthApi {
       body: params.toJson(),
     );
 
-    return AuthResponse.fromJson(json);
+    return decodeShape(() => AuthResponse.fromJson(json), 201);
   }
 
   /// Signs an app user in and returns a session. Use the token with [Mozia.withSession].
@@ -30,7 +33,7 @@ class AuthApi {
       body: params.toJson(),
     );
 
-    return AuthResponse.fromJson(json);
+    return decodeShape(() => AuthResponse.fromJson(json), 200);
   }
 
   /// Revokes the current session token; it answers 401 afterwards.
@@ -45,7 +48,7 @@ class AuthApi {
       },
     );
 
-    return LogoutResponse.fromJson(json);
+    return decodeShape(() => LogoutResponse.fromJson(json), 200);
   }
 
   /// The app user the current session belongs to.
@@ -55,6 +58,6 @@ class AuthApi {
       appPath(appId, '/auth/me'),
     );
 
-    return MeResponse.fromJson(json);
+    return decodeShape(() => MeResponse.fromJson(json), 200);
   }
 }
