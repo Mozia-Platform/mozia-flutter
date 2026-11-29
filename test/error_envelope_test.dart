@@ -82,6 +82,16 @@ void main() {
       expect(html.code, 'CONFLICT');
     });
 
+    test('a 409 with an empty code falls back to CONFLICT', () {
+      final error = MoziaError.fromResponse(http.Response(
+        '{"success":false,"message":"Conflict.","code":""}',
+        409,
+      ));
+
+      expect(error.code, 'CONFLICT');
+      expect(error.message, 'Conflict.');
+    });
+
     test('a 409 with a body code keeps it', () {
       final error = MoziaError.fromResponse(http.Response(
         '{"success":false,"message":"Record is still referenced.",'

@@ -32,7 +32,8 @@ Map<String, dynamic>? asObjectOrNull(Object? value) =>
 
 /// A record's `included`, keyed by relation field: each value is an entry, null, or a
 /// many-mode list of entries (which stays a list). Each entry's `data` goes through
-/// [asObject], since related records carry the same filtered `data` as any record.
+/// [asObject], since related records carry the same filtered `data` as any record; an
+/// absent or null `data` becomes an empty map.
 Map<String, dynamic>? normalizeIncluded(Object? value) {
   final included = asObjectOrNull(value);
   if (included == null) {
@@ -46,7 +47,7 @@ Object? _entriesWithData(Object? value) =>
     value is List ? value.map(_entryWithData).toList() : _entryWithData(value);
 
 Object? _entryWithData(Object? entry) {
-  if (entry is! Map || entry['data'] == null || entry['data'] is Map) {
+  if (entry is! Map || entry['data'] is Map) {
     return entry;
   }
   return <String, dynamic>{

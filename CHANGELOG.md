@@ -16,7 +16,7 @@ written, not yet run in CI; no live run against Core 1.1.2).
   from `get`/`create`/`update`/`patch`, failed a whole `query()` page for one such row, and
   dropped the realtime event with a raw error on the stream. A list now decodes as an index-keyed
   map (`["a","b"]` -> `{"0":"a","1":"b"}`); a scalar, which Core never sends, as an empty map.
-  Each included entry's `data` gets the same treatment; many-mode `included` lists stay lists,
+  Each included entry's `data` gets the same treatment (absent or null becomes an empty map); many-mode `included` lists stay lists,
   and values nested inside `data` are not changed. This follows the SDK response contract for
   Core 1.1.2 (§4.2, §5).
 - **A record body without the expected shape is a `MoziaError`.** A missing id or a timestamp
@@ -28,12 +28,13 @@ written, not yet run in CI; no live run against Core 1.1.2).
 
 - **A `null` `created_at`/`updated_at` no longer fails the record.** Core may send `null` for rows
   imported without timestamps; `MoziaRecord.createdAt`/`updatedAt` are then the epoch
-  (`DateTime.fromMillisecondsSinceEpoch(0)`), the fallback realtime events already used
-  (documented fallback, contract §2.1).
+  in UTC (`DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)`), like the parsed timestamps
+  (documented fallback, contract §2.1). Realtime events without timestamps now use the same UTC
+  epoch; before, they used the epoch in local time (the same instant).
 
 ### Added
 
-- **A 409 without a body code reports `MoziaError.code` `CONFLICT`** (parity with JS, iOS and
+- **A 409 without a body code, or with an empty one, reports `MoziaError.code` `CONFLICT`** (parity with JS, iOS and
   Android). Core itself sends `RELATION_DELETE_RESTRICTED` on a restricted delete; other code-less
   refusals still leave `code` null.
 - **`MoziaRecord.readable`** (`bool`, default `true`): `false` on a Core 1.1.2 write receipt

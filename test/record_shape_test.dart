@@ -265,7 +265,7 @@ void main() {
       'created_at': null,
       'updated_at': null,
     };
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
     test('decode as the epoch on show', () async {
       final record = await _get(nullStamps);
@@ -299,6 +299,27 @@ void main() {
       });
 
       expect(event.record.createdAt, epoch);
+    });
+  });
+
+  group('included entry data', () {
+    test('absent or null data is an empty map', () async {
+      final record = await _get({
+        ..._row(1, {}),
+        'included': {
+          'author': {'id': 7, 'app_id': 1},
+          'editor': {'id': 8, 'app_id': 1, 'data': null},
+          'refs': [
+            {'id': 9, 'app_id': 1, 'collection_id': 3},
+          ],
+        },
+      });
+
+      final included = record.included!;
+      expect(included['author']['data'], <String, dynamic>{});
+      expect(included['author']['id'], 7);
+      expect(included['editor']['data'], <String, dynamic>{});
+      expect(included['refs'][0]['data'], <String, dynamic>{});
     });
   });
 

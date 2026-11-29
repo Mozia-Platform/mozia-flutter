@@ -125,9 +125,9 @@ class MoziaError implements Exception {
           ? message
           : 'Request failed: ${response.statusCode}',
       status: response.statusCode,
-      // A 409 without a code (a proxy, an older Core) still reads as a conflict; every
-      // other code-less refusal keeps `code` null.
-      code: code is String
+      // Only a non-empty string is a code (contract §6.1). A 409 without one (a proxy, an
+      // older Core) still reads as a conflict; every other code-less refusal keeps null.
+      code: code is String && code.isNotEmpty
           ? code
           : response.statusCode == 409
               ? 'CONFLICT'
@@ -361,8 +361,8 @@ class MoziaRecord {
   /// Related records requested with `include`, when present.
   final Map<String, dynamic>? included;
 
-  /// When the record was created. The epoch (`DateTime.fromMillisecondsSinceEpoch(0)`)
-  /// when Core sent `null`, as for rows imported without timestamps; records written
+  /// When the record was created. The epoch in UTC
+  /// (`DateTime.fromMillisecondsSinceEpoch(0, isUtc: true)`) when Core sent `null`, as for rows imported without timestamps; records written
   /// through the API always have one.
   final DateTime createdAt;
 
@@ -380,11 +380,12 @@ class MoziaRecord {
 }
 
 /// A record timestamp. Core may send `null` for rows imported without timestamps (SDK
-/// response contract §2.1); that decodes as the epoch, the same fallback a realtime event
-/// without timestamps gets, instead of failing the record and with it the whole page.
+/// response contract §2.1); that decodes as the epoch in UTC, matching parsed timestamps and
+/// the fallback a realtime event without timestamps gets, instead of failing the record and
+/// with it the whole page.
 DateTime _recordTime(Object? value) {
   if (value == null) {
-    return DateTime.fromMillisecondsSinceEpoch(0);
+    return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   }
   return DateTime.parse(value as String);
 }

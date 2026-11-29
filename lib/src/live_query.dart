@@ -50,10 +50,10 @@ class MoziaLiveQueryEvent {
         included: null,
         createdAt: recordJson['created_at'] != null
             ? DateTime.parse(recordJson['created_at'] as String)
-            : DateTime.fromMillisecondsSinceEpoch(0),
+            : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
         updatedAt: recordJson['updated_at'] != null
             ? DateTime.parse(recordJson['updated_at'] as String)
-            : DateTime.fromMillisecondsSinceEpoch(0),
+            : DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       ),
       timestamp: DateTime.parse(json['timestamp'] as String),
     );
