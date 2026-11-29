@@ -137,7 +137,11 @@ void main() {
     });
 
     test('a non-empty list is keyed by index, values kept', () async {
-      final record = await _get(_row(1, <Object?>['a', null, {'k': 2}]));
+      final record = await _get(_row(1, <Object?>[
+        'a',
+        null,
+        {'k': 2}
+      ]));
 
       expect(record.data, <String, dynamic>{
         '0': 'a',
