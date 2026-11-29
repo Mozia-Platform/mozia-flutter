@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart' show parseHttpDate;
 import 'package:meta/meta.dart';
 
+import 'record_json.dart';
+
 /// Where and how a [Mozia] client connects.
 @immutable
 class MoziaConfig {
@@ -314,15 +316,19 @@ class MoziaRecord {
     required this.updatedAt,
   });
 
+  /// Decodes Core's `RecordResource`, or the write receipt Core 1.1.2 returns instead.
+  ///
+  /// `data`, `acl` and `included` may arrive as JSON lists (PHP sends a map whose keys are
+  /// exactly `0..n-1` as a list); they are decoded as index-keyed maps. A receipt has no
+  /// `data`, which decodes as an empty map.
   factory MoziaRecord.fromJson(Map<String, dynamic> json) {
     return MoziaRecord(
       id: (json['id'] as num).toInt(),
       appId: (json['app_id'] as num).toInt(),
       collectionId: (json['collection_id'] as num).toInt(),
-      data: (json['data'] as Map? ?? const <String, dynamic>{})
-          .cast<String, dynamic>(),
-      acl: (json['acl'] as Map?)?.cast<String, dynamic>(),
-      included: (json['included'] as Map?)?.cast<String, dynamic>(),
+      data: asObject(json['data']),
+      acl: asObjectOrNull(json['acl']),
+      included: normalizeIncluded(json['included']),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
     );

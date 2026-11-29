@@ -208,6 +208,7 @@ class FakeRealtime {
     int id = 1,
     String subscriptionId = 'sub-1',
     String channel = 'private-realtime.token1',
+    Object? recordData,
   }) {
     // Reverb delivers `data` as a JSON string.
     socket?.add(jsonEncode(<String, dynamic>{
@@ -219,7 +220,7 @@ class FakeRealtime {
         'collection_id': 1,
         'record': <String, dynamic>{
           'id': id,
-          'data': <String, dynamic>{'title': 'row $id'},
+          'data': recordData ?? <String, dynamic>{'title': 'row $id'},
           'created_at': '2026-01-01T00:00:00.000Z',
           'updated_at': '2026-01-01T00:00:00.000Z',
         },

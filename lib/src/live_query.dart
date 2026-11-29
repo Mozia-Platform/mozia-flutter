@@ -8,6 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import 'client.dart';
 import 'live_query_errors.dart';
 import 'realtime_timing.dart';
+import 'record_json.dart';
 import 'types.dart';
 import 'version.dart';
 
@@ -44,8 +45,7 @@ class MoziaLiveQueryEvent {
         id: (recordJson['id'] as num).toInt(),
         appId: appId is num ? appId.toInt() : 0,
         collectionId: (json['collection_id'] as num).toInt(),
-        data: (recordJson['data'] as Map? ?? const <String, dynamic>{})
-            .cast<String, dynamic>(),
+        data: asObject(recordJson['data']),
         acl: null,
         included: null,
         createdAt: recordJson['created_at'] != null
@@ -471,7 +471,8 @@ class _MoziaRealtimeConnection {
           event == 'record.updated' ||
           event == 'record.deleted' ||
           event == 'record.removed') {
-        final liveEvent = MoziaLiveQueryEvent.fromJson(appId, data);
+        final liveEvent =
+            decodeShape(() => MoziaLiveQueryEvent.fromJson(appId, data), 0);
 
         for (final registration in _subscriptions.values) {
           if (registration.subscriptionId != liveEvent.subscriptionId) {

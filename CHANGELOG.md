@@ -3,6 +3,27 @@
 All notable changes to `mozia_flutter` are documented here. The package follows semantic
 versioning: from 1.0.0, a breaking change bumps the **major** version.
 
+## [Unreleased]
+
+Source-level fixes for Mozia Core 1.1.2 response shapes, pending runtime qualification (unit tests
+written, not yet run in CI; no live run against Core 1.1.2).
+
+### Fixed
+
+- **A record `data`, `acl` or `included` sent as a JSON list no longer throws.** Core sends a map
+  whose keys are exactly `0..n-1` as a list, including `data: []` for a record whose fields are
+  all hidden from the caller. The `as Map?` cast threw a Dart `TypeError` (not a `MoziaError`)
+  from `get`/`create`/`update`/`patch`, failed a whole `query()` page for one such row, and
+  dropped the realtime event with a raw error on the stream. A list now decodes as an index-keyed
+  map (`["a","b"]` -> `{"0":"a","1":"b"}`); a scalar, which Core never sends, as an empty map.
+  Each included entry's `data` gets the same treatment; many-mode `included` lists stay lists,
+  and values nested inside `data` are not changed. This follows the SDK response contract for
+  Core 1.1.2 (§4.2, §5).
+- **A record body without the expected shape is a `MoziaError`.** A missing id or a timestamp
+  that is not a date fails `RecordsApi` calls with `INVALID_RESPONSE` (and is reported on the
+  live-query stream as a `MoziaError` with status 0) instead of a `TypeError` or
+  `FormatException`.
+
 ## [1.0.0]
 
 **First public release** on pub.dev. It works with Mozia Core 1.0.0 and later and was qualified

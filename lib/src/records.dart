@@ -5,6 +5,8 @@ import 'types.dart';
 ///
 /// Reads with a public key alone need the collection opened to public keys; writes need
 /// an app-user session ([Mozia.withSession]) and app-user permissions on the collection.
+///
+/// A body that is not a record fails with [MoziaError] code `INVALID_RESPONSE`.
 class RecordsApi {
   /// Creates the API for [config]; normally reached through [Mozia.records].
   const RecordsApi(this.config);
@@ -24,9 +26,9 @@ class RecordsApi {
       queryParameters: params.toQueryParameters(),
     );
 
-    return PaginatedResponse<MoziaRecord>.fromJson(
-      json,
-      MoziaRecord.fromJson,
+    return decodeShape(
+      () => PaginatedResponse.fromJson(json, MoziaRecord.fromJson),
+      200,
     );
   }
 
@@ -38,7 +40,7 @@ class RecordsApi {
       appPath(appId, '/collections/$collectionId/records/$recordId'),
     );
 
-    return RecordResponse.fromJson(json);
+    return decodeShape(() => RecordResponse.fromJson(json), 200);
   }
 
   /// Creates a record.
@@ -62,7 +64,7 @@ class RecordsApi {
       },
     );
 
-    return RecordResponse.fromJson(json);
+    return decodeShape(() => RecordResponse.fromJson(json), 201);
   }
 
   /// Updates a record. Only the record's creator may pass [acl].
@@ -83,7 +85,7 @@ class RecordsApi {
       },
     );
 
-    return RecordResponse.fromJson(json);
+    return decodeShape(() => RecordResponse.fromJson(json), 200);
   }
 
   /// Partial update. Resolves to the same server-side handler as [update], so only
@@ -105,7 +107,7 @@ class RecordsApi {
       },
     );
 
-    return RecordResponse.fromJson(json);
+    return decodeShape(() => RecordResponse.fromJson(json), 200);
   }
 
   /// Deletes a record.

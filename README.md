@@ -76,6 +76,10 @@ too, and Core applies the record or file ACL on top of both.
 - `push`: `send`, `register`, and `functions`: `invoke`. These are **deprecated and always
   fail**; see below.
 
+A record whose keys are exactly `"0"`, `"1"`, ...
+can arrive from Core as a JSON list; the SDK decodes it back to that index-keyed map. A body
+that is not a record fails with `MoziaError` code `INVALID_RESPONSE`.
+
 `QueryParams` supports `where` (Core's JSON filter: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`,
 `$lte`, `$in`, `$nin`, `$regex`, `$exists`, `$or`, `$and`), `order` (`field` or `-field`),
 `limit`, `skip`, `cursor` and `cursorDirection` for keyset pagination (`meta.nextCursor` /

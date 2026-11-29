@@ -179,6 +179,29 @@ Future<void> requestNoContent(
   );
 }
 
+/// Runs [decode] over a body that was valid JSON, and reports a body without the expected
+/// shape (a missing id, a timestamp that is not a date) as `INVALID_RESPONSE` with [status],
+/// instead of letting a `TypeError` or `FormatException` escape from a call that promised a
+/// [MoziaError]. Record `data`, `acl` and `included` never get here: every shape Core sends
+/// for them decodes.
+T decodeShape<T>(T Function() decode, int status) {
+  try {
+    return decode();
+  } on TypeError {
+    throw _unreadable(status);
+  } on FormatException {
+    throw _unreadable(status);
+  }
+}
+
+MoziaError _unreadable(int status) {
+  return MoziaError(
+    message: 'The server returned a response the SDK cannot read.',
+    status: status,
+    code: 'INVALID_RESPONSE',
+  );
+}
+
 Map<String, dynamic> decodeResponse(http.Response response) {
   if (response.statusCode < 200 || response.statusCode >= 300) {
     throw MoziaError.fromResponse(response);
