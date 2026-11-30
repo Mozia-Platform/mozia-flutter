@@ -226,7 +226,8 @@ void main() {
       );
     });
 
-    test('a protected write returns a receipt the creator cannot read', () async {
+    test('a protected write returns a receipt the creator cannot read',
+        () async {
       // dropbox lets app users create but never read (the collection gate), so Core 1.1.2
       // answers the write with a receipt — readable:false, the new id, and no data — instead
       // of a record the caller may not see. The SDK passes it through unchanged.
@@ -235,9 +236,12 @@ void main() {
         markTestSkipped('provisioning has no dropbox collection');
         return;
       }
-      final receipt = (await alice.records.create(appId, boxId, {'title': 'sealed'})).data;
-      expect(receipt.readable, isFalse, reason: 'a write the caller cannot read is a receipt');
-      expect(receipt.id, greaterThan(0), reason: 'the receipt still carries the new id');
+      final receipt =
+          (await alice.records.create(appId, boxId, {'title': 'sealed'})).data;
+      expect(receipt.readable, isFalse,
+          reason: 'a write the caller cannot read is a receipt');
+      expect(receipt.id, greaterThan(0),
+          reason: 'the receipt still carries the new id');
       expect(receipt.data, isEmpty, reason: 'a receipt carries no data');
       // The gate also blocks reading the collection, confirming the body is genuinely withheld.
       await expectLater(
