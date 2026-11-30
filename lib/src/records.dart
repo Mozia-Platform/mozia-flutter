@@ -35,6 +35,32 @@ class RecordsApi {
     );
   }
 
+  /// Full-text search across the caller's readable records (`GET /search`). Returns a page
+  /// in the same shape as [query]; hidden fields never contribute a match.
+  Future<PaginatedResponse<MoziaRecord>> search(
+    Object appId,
+    String query, {
+    int? limit,
+    int? skip,
+    int? collectionId,
+  }) async {
+    final params = <String, String>{'q': query};
+    if (limit != null) params['limit'] = '$limit';
+    if (skip != null) params['skip'] = '$skip';
+    if (collectionId != null) params['collection_id'] = '$collectionId';
+
+    final json = await requestJson(
+      config,
+      appPath(appId, '/search'),
+      queryParameters: params,
+    );
+
+    return decodeShape(
+      () => PaginatedResponse.fromJson(json, MoziaRecord.fromJson),
+      200,
+    );
+  }
+
   /// Reads one record.
   Future<RecordResponse> get(
       Object appId, int collectionId, int recordId) async {
