@@ -5,7 +5,7 @@ versioning: from 1.0.0, a breaking change bumps the **major** version.
 
 ## [1.1.0] - 2026-11-30
 
-Release qualifying `mozia_flutter` against Mozia Core 1.2.0. **Minimum compatible Mozia Core: 1.2.0.**
+Release qualifying `mozia_flutter` against Mozia Core 1.2.0. **Minimum compatible Mozia Core: 1.1.2 (qualified against 1.2.0).**
 Source-level fixes for the Core response shapes, pending runtime qualification (unit tests
 written, not yet run in CI; no live run). `pubspec.lock` is not committed and is refreshed from
 `pubspec.yaml` at publish time (`dart pub get`).

@@ -5,7 +5,7 @@ files, and realtime live queries over Laravel Reverb.
 
 It is pure Dart (no platform channels or native code) and talks to Core's REST API and its
 Pusher-protocol WebSocket. Version 1.1.0 is qualified against Mozia Core 1.2.0 with Reverb;
-the minimum compatible Mozia Core version is 1.2.0.
+the minimum compatible Mozia Core version is 1.1.2 (qualified against 1.2.0).
 
 ## Installation
 
