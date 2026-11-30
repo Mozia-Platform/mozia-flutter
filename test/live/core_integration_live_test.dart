@@ -8,10 +8,13 @@
 // handed over as JSON:
 //
 //   MOZIA_LIVE_PROVISION    path to {"base", "appId", "clientKey",
-//                           "collections": {"notes": <id>, "vault": <id>}}
+//                           "collections": {"notes": <id>, "vault": <id>, "dropbox": <id>}}
 //                           `notes`: fields title:string, count:number, flag:boolean, with
 //                           app-user create/read/update/delete granted.
 //                           `vault`: no app-user permissions (server-only).
+//                           `dropbox`: app-user create/update but NOT read (the collection
+//                           gate), so a write comes back as a receipt. Optional: the receipt
+//                           case skips when it is absent.
 //   MOZIA_LIVE_PROVISION_B  optional second app (same shape, `notes` only) for the
 //                           cross-app isolation checks.
 //   MOZIA_LIVE_REVERB_KEY / MOZIA_LIVE_REVERB_PORT / MOZIA_LIVE_REVERB_HOST (default
@@ -82,6 +85,7 @@ void main() {
   final collections = (prov['collections'] as Map).cast<String, dynamic>();
   final notesId = collections['notes'] as int;
   final vaultId = collections['vault'] as int;
+  final dropboxId = collections['dropbox'] as int?;
   final reverbKey = env['MOZIA_LIVE_REVERB_KEY'];
   final reverbPort = int.tryParse(env['MOZIA_LIVE_REVERB_PORT'] ?? '');
   final reverbHost = env['MOZIA_LIVE_REVERB_HOST'] ?? '127.0.0.1';
@@ -219,6 +223,27 @@ void main() {
         anon.records.create(appId, notesId, {'title': 'anon', 'count': marker}),
         throwsA(isA<MoziaError>()
             .having((e) => e.status, 'status', anyOf(401, 403))),
+      );
+    });
+
+    test('a protected write returns a receipt the creator cannot read', () async {
+      // dropbox lets app users create but never read (the collection gate), so Core 1.1.2
+      // answers the write with a receipt — readable:false, the new id, and no data — instead
+      // of a record the caller may not see. The SDK passes it through unchanged.
+      final boxId = dropboxId;
+      if (boxId == null) {
+        markTestSkipped('provisioning has no dropbox collection');
+        return;
+      }
+      final receipt = (await alice.records.create(appId, boxId, {'title': 'sealed'})).data;
+      expect(receipt.readable, isFalse, reason: 'a write the caller cannot read is a receipt');
+      expect(receipt.id, greaterThan(0), reason: 'the receipt still carries the new id');
+      expect(receipt.data, isEmpty, reason: 'a receipt carries no data');
+      // The gate also blocks reading the collection, confirming the body is genuinely withheld.
+      await expectLater(
+        alice.records.query(appId, boxId),
+        throwsA(isA<MoziaError>()
+            .having((e) => e.status, 'status', anyOf(403, 404))),
       );
     });
 

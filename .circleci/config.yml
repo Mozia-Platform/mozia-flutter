@@ -356,8 +356,9 @@ jobs:
           command: |
             set -euo pipefail
             install -d -m 700 ~/live
-            # App A: notes (title/count/flag; app-user CRUD; public-key read) and vault (server-only).
-            node tool/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"schema":{"fields":[{"name":"title","type":"string"},{"name":"count","type":"number"},{"name":"flag","type":"boolean"}]},"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"public_key_permissions":{"read":true}},"vault":{"schema":{"fields":[{"name":"title","type":"string"}]}}}' > ~/live/prov-a.json
+            # App A: notes (title/count/flag; app-user CRUD; public-key read), vault (server-only),
+            # and dropbox (app-user create/update but NOT read — the gate that yields a write receipt).
+            node tool/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"schema":{"fields":[{"name":"title","type":"string"},{"name":"count","type":"number"},{"name":"flag","type":"boolean"}]},"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"public_key_permissions":{"read":true}},"vault":{"schema":{"fields":[{"name":"title","type":"string"}]}},"dropbox":{"schema":{"fields":[{"name":"title","type":"string"}]},"app_user_permissions":{"create":true,"update":true}}}' > ~/live/prov-a.json
             # App B: cross-app isolation (notes only).
             node tool/live/provision.mjs "$MOZIA_LIVE_URL" '{"notes":{"schema":{"fields":[{"name":"title","type":"string"}]},"app_user_permissions":{"create":true,"read":true,"update":true,"delete":true},"public_key_permissions":{"read":true}}}' > ~/live/prov-b.json
             # Ids only; the keys are never printed.
