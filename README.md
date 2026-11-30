@@ -4,14 +4,14 @@ The Dart and Flutter client for Mozia Core: app-user auth, records with queries 
 files, and realtime live queries over Laravel Reverb.
 
 It is pure Dart (no platform channels or native code) and talks to Core's REST API and its
-Pusher-protocol WebSocket. It works with Mozia Core 1.0.0 and later; version 1.0.0 was
-qualified against Mozia Core 1.1.0 (tag `v1.1.0`) with Reverb.
+Pusher-protocol WebSocket. Version 1.1.0 is qualified against Mozia Core 1.2.0 with Reverb;
+the minimum compatible Mozia Core version is 1.2.0.
 
 ## Installation
 
 ```yaml
 dependencies:
-  mozia_flutter: ^1.0.0
+  mozia_flutter: ^1.1.0
 ```
 
 or `dart pub add mozia_flutter` (`flutter pub add mozia_flutter` in a Flutter app).
