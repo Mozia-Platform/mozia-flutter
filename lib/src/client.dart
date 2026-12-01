@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'auth.dart';
 import 'files.dart';
 import 'functions.dart';
+import 'installations.dart';
 import 'live_query.dart';
 import 'push.dart';
 import 'records.dart';
@@ -18,6 +19,7 @@ class Mozia {
         records = RecordsApi(config),
         files = FilesApi(config),
         push = PushApi(config),
+        installations = InstallationsApi(config),
         functions = FunctionsApi(config),
         livequery = LiveQueryApi(config);
 
@@ -35,6 +37,10 @@ class Mozia {
 
   /// Push. Not available to client SDKs; see [PushApi].
   final PushApi push;
+
+  /// Self-management of the current device's push installation (Mozia Core 1.3.0). Requires an
+  /// app-user session via [withSession]; see [InstallationsApi].
+  final InstallationsApi installations;
 
   /// Cloud Functions. Not available to client SDKs; see [FunctionsApi].
   final FunctionsApi functions;

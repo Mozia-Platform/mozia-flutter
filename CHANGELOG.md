@@ -3,6 +3,38 @@
 All notable changes to `mozia_flutter` are documented here. The package follows semantic
 versioning: from 1.0.0, a breaking change bumps the **major** version.
 
+## [Unreleased]
+
+For **Mozia Core 1.3.0** push notifications. Additive; existing APIs, models and REST behavior are
+unchanged. Version not finalized; nothing published, tagged or bumped. The published 1.1.0 does
+**not** contain these capabilities. Examples are source-level and not runtime-qualified.
+
+### Added
+
+- **Device-installation self-management, no server key** (`Mozia.installations`): `register`,
+  `updateToken`, `updateMetadata`, `remove`, against `POST`/`PATCH`/`DELETE
+  /api/apps/{app}/me/installation`, using the public app key + the app-user session token. Owner
+  comes from the session (no `app_user_id` parameter exists); responses carry a masked
+  `deviceTokenSuffix` only. Without a session the calls fail locally with `UNAUTHENTICATED` and send
+  nothing. New typed models/enums: `PushInstallation`, `MoziaDeviceType`, `MoziaPushProvider`.
+- **`MoziaPushTokenManager`** — an optional, provider-agnostic, pure-Dart token lifecycle helper.
+  Keeps the installation in sync with the session (register on login, in-place rotate on refresh,
+  re-register on account switch, cleanup on logout), with an observable `states` stream, `whenIdle`,
+  `retry` and `dispose`. Concurrent refreshes are serialized/coalesced and a result whose session
+  changed mid-flight is discarded, so a stale callback can never bind a token to the wrong session.
+  The raw token is never logged.
+
+### Security / notes
+
+- A push token is possession, not ownership: re-registering a token owned by another logged-in user
+  is refused by Core (`INSTALLATION_OWNERSHIP_CONFLICT`, 409) and surfaced as a typed `MoziaError`.
+  Account switching on a shared device requires logout/removal first.
+- Privileged push **sending** stays server-only: `push.send` / `push.register` remain
+  `CLIENT_UNSUPPORTED`. No server key is ever used or required by the new APIs.
+- The application remains responsible for native push setup. The SDK requests no permissions,
+  initializes no Firebase, registers no remote/background handlers and adds no Firebase/Expo
+  dependency or entitlement change. README has Android (FCM) and iOS (APNs) examples.
+
 ## [1.1.0] - 2026-11-30
 
 Release qualifying `mozia_flutter` against Mozia Core 1.2.0. **Minimum compatible Mozia Core: 1.1.2 (qualified against 1.2.0).**

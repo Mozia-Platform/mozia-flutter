@@ -11,7 +11,11 @@ export 'src/auth.dart';
 export 'src/client.dart' show Mozia;
 export 'src/files.dart';
 export 'src/functions.dart';
+// Push device-installation self-management (Mozia Core 1.3.0) and the optional token
+// lifecycle helper. Privileged sending stays in push.dart (CLIENT_UNSUPPORTED).
+export 'src/installations.dart';
 export 'src/live_query.dart';
 export 'src/push.dart';
+export 'src/push_token_manager.dart';
 export 'src/records.dart';
 export 'src/types.dart';
