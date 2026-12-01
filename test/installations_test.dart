@@ -218,8 +218,11 @@ void main() {
   test(
       'backward compatibility: push send stays CLIENT_UNSUPPORTED; old Installation model intact',
       () async {
-    // Privileged sending is still refused locally on the client.
+    // Privileged sending is still refused locally on the client. Calling the deprecated client
+    // `push.send` is the whole point of this backward-compatibility test, so the expected
+    // deprecation notice is ignored here rather than by disabling the lint.
     await expectLater(
+      // ignore: deprecated_member_use_from_same_package
       () => mozia.push.send(1, const PushPayload(title: 't', body: 'b')),
       throwsA(isA<MoziaError>()
           .having((e) => e.code, 'code', 'CLIENT_UNSUPPORTED')),
