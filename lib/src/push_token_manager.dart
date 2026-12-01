@@ -96,8 +96,8 @@ class MoziaPushTokenManager {
   bool _pending = false;
   bool _disposed = false;
   Future<void> _current = Future<void>.value();
-  MoziaPushRegistrationState _state =
-      const MoziaPushRegistrationState(status: MoziaPushRegistrationStatus.idle);
+  MoziaPushRegistrationState _state = const MoziaPushRegistrationState(
+      status: MoziaPushRegistrationStatus.idle);
 
   /// The current registration state.
   MoziaPushRegistrationState get state => _state;
@@ -106,8 +106,7 @@ class MoziaPushTokenManager {
   Stream<MoziaPushRegistrationState> get states => _states.stream;
 
   /// Whether the current token is registered for the current session.
-  bool get isRegistered =>
-      _token != null && _token == _registeredToken;
+  bool get isRegistered => _token != null && _token == _registeredToken;
 
   /// The token this manager currently holds.
   String? get currentToken => _token;

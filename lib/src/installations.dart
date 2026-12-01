@@ -154,7 +154,8 @@ class InstallationsApi {
     );
 
     return decodeShape(
-      () => PushInstallation.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      () => PushInstallation.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
       201,
     );
   }
@@ -181,7 +182,8 @@ class InstallationsApi {
     );
 
     return decodeShape(
-      () => PushInstallation.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      () => PushInstallation.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
       200,
     );
   }
@@ -219,7 +221,8 @@ class InstallationsApi {
     );
 
     return decodeShape(
-      () => PushInstallation.fromJson((json['data'] as Map).cast<String, dynamic>()),
+      () => PushInstallation.fromJson(
+          (json['data'] as Map).cast<String, dynamic>()),
       200,
     );
   }
@@ -240,8 +243,7 @@ class InstallationsApi {
   void _requireSession() {
     if (config.sessionToken == null || config.sessionToken!.isEmpty) {
       throw MoziaError(
-        message:
-            'Device installation management requires an app-user session. '
+        message: 'Device installation management requires an app-user session. '
             'Authenticate and use Mozia.withSession(token) first.',
         status: 0,
         code: 'UNAUTHENTICATED',

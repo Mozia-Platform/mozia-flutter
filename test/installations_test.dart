@@ -55,7 +55,8 @@ Future<List<http.Request>> record(
 void main() {
   final mozia = Mozia(config: _sessionConfig);
 
-  test('register POSTs to /me/installation with the app key + session token and exact fields',
+  test(
+      'register POSTs to /me/installation with the app key + session token and exact fields',
       () async {
     late PushInstallation result;
     final sent = await record(() async {
@@ -89,16 +90,19 @@ void main() {
     expect(result.appUserId, 7);
   });
 
-  test('register never sends app_user_id even if the caller tries (there is no parameter for it)',
+  test(
+      'register never sends app_user_id even if the caller tries (there is no parameter for it)',
       () async {
     final sent = await record(() async {
       await mozia.installations.register(1,
           deviceToken: 't-abcdef', deviceType: MoziaDeviceType.ios);
     }, status: 201);
-    expect((jsonDecode(sent.single.body) as Map).containsKey('app_user_id'), isFalse);
+    expect((jsonDecode(sent.single.body) as Map).containsKey('app_user_id'),
+        isFalse);
   });
 
-  test('updateToken PATCHes just the new device token (token rotation)', () async {
+  test('updateToken PATCHes just the new device token (token rotation)',
+      () async {
     final sent = await record(() async {
       await mozia.installations.updateToken(1, 'rotated-token-xyz');
     });
@@ -110,18 +114,22 @@ void main() {
 
   test('updateMetadata PATCHes only the permitted metadata fields', () async {
     final sent = await record(() async {
-      await mozia.installations.updateMetadata(1, appVersion: '3.0.0', locale: 'fr');
+      await mozia.installations
+          .updateMetadata(1, appVersion: '3.0.0', locale: 'fr');
     });
     expect(sent.single.method, 'PATCH');
-    expect(jsonDecode(sent.single.body), {'app_version': '3.0.0', 'locale': 'fr'});
+    expect(
+        jsonDecode(sent.single.body), {'app_version': '3.0.0', 'locale': 'fr'});
   });
 
-  test('updateMetadata with no fields fails locally (INVALID_ARGUMENT) and sends nothing',
+  test(
+      'updateMetadata with no fields fails locally (INVALID_ARGUMENT) and sends nothing',
       () async {
     final sent = await record(() async {
       await expectLater(
         () => mozia.installations.updateMetadata(1),
-        throwsA(isA<MoziaError>().having((e) => e.code, 'code', 'INVALID_ARGUMENT')),
+        throwsA(isA<MoziaError>()
+            .having((e) => e.code, 'code', 'INVALID_ARGUMENT')),
       );
     });
     expect(sent, isEmpty);
@@ -137,13 +145,16 @@ void main() {
 
   group('missing authentication', () {
     final noSession = Mozia(
-        config: const MoziaConfig(serverURL: 'https://mozia.test', appKey: 'mz_js_public_key'));
+        config: const MoziaConfig(
+            serverURL: 'https://mozia.test', appKey: 'mz_js_public_key'));
 
-    test('every self-management call fails with UNAUTHENTICATED and sends no request', () async {
+    test(
+        'every self-management call fails with UNAUTHENTICATED and sends no request',
+        () async {
       final sent = await record(() async {
         for (final call in <Future<void> Function()>[
-          () => noSession.installations.register(1,
-              deviceToken: 't', deviceType: MoziaDeviceType.ios),
+          () => noSession.installations
+              .register(1, deviceToken: 't', deviceType: MoziaDeviceType.ios),
           () => noSession.installations.updateToken(1, 't'),
           () => noSession.installations.updateMetadata(1, locale: 'en'),
           () => noSession.installations.remove(1),
@@ -160,7 +171,9 @@ void main() {
     });
   });
 
-  test('a 409 ownership conflict surfaces as a typed MoziaError (device never stolen)', () async {
+  test(
+      'a 409 ownership conflict surfaces as a typed MoziaError (device never stolen)',
+      () async {
     await record(() async {
       await expectLater(
         () => mozia.installations.register(1,
@@ -175,7 +188,8 @@ void main() {
             '{"success":false,"message":"already registered to another user","code":"INSTALLATION_OWNERSHIP_CONFLICT"}');
   });
 
-  test('a 409 token conflict on rotation surfaces as a typed MoziaError', () async {
+  test('a 409 token conflict on rotation surfaces as a typed MoziaError',
+      () async {
     await record(() async {
       await expectLater(
         () => mozia.installations.updateToken(1, 'taken'),
@@ -189,20 +203,26 @@ void main() {
             '{"success":false,"message":"already registered to another device","code":"INSTALLATION_TOKEN_CONFLICT"}');
   });
 
-  test('cross-session: withSession swaps the session header; the base client is unchanged',
+  test(
+      'cross-session: withSession swaps the session header; the base client is unchanged',
       () async {
     final sent = await record(() async {
-      await mozia.withSession('other-session').installations.updateToken(1, 'tok-abc');
+      await mozia
+          .withSession('other-session')
+          .installations
+          .updateToken(1, 'tok-abc');
     });
     expect(sent.single.headers['X-Mozia-Session-Token'], 'other-session');
   });
 
-  test('backward compatibility: push send stays CLIENT_UNSUPPORTED; old Installation model intact',
+  test(
+      'backward compatibility: push send stays CLIENT_UNSUPPORTED; old Installation model intact',
       () async {
     // Privileged sending is still refused locally on the client.
     await expectLater(
       () => mozia.push.send(1, const PushPayload(title: 't', body: 'b')),
-      throwsA(isA<MoziaError>().having((e) => e.code, 'code', 'CLIENT_UNSUPPORTED')),
+      throwsA(isA<MoziaError>()
+          .having((e) => e.code, 'code', 'CLIENT_UNSUPPORTED')),
     );
     // The pre-existing Installation type is untouched (additive change).
     final legacy = Installation.fromJson(const {

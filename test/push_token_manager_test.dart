@@ -40,8 +40,10 @@ class Recorder {
   final bool flakyFirstPost;
   int _postCount = 0;
 
-  List<http.Request> get posts => sent.where((r) => r.method == 'POST').toList();
-  List<http.Request> get patches => sent.where((r) => r.method == 'PATCH').toList();
+  List<http.Request> get posts =>
+      sent.where((r) => r.method == 'POST').toList();
+  List<http.Request> get patches =>
+      sent.where((r) => r.method == 'PATCH').toList();
 
   http.Client client() => MockClient((request) async {
         sent.add(request);
@@ -101,13 +103,16 @@ void main() {
 
     expect(rec.posts, hasLength(1));
     expect(rec.posts.single.url.path, '/api/apps/1/me/installation');
-    expect(jsonDecode(rec.posts.single.body)['device_token'], 'fcm-token-123456');
+    expect(
+        jsonDecode(rec.posts.single.body)['device_token'], 'fcm-token-123456');
     expect(m.isRegistered, isTrue);
     expect(m.state.status, MoziaPushRegistrationStatus.registered);
     m.dispose();
   });
 
-  test('a token obtained before authentication is held and registered after login', () async {
+  test(
+      'a token obtained before authentication is held and registered after login',
+      () async {
     final rec = Recorder();
     final m = manager();
     await http.runWithClient(() async {
@@ -121,7 +126,8 @@ void main() {
     m.dispose();
   });
 
-  test('a token refresh within the same session rotates in place (PATCH), not a 2nd register',
+  test(
+      'a token refresh within the same session rotates in place (PATCH), not a 2nd register',
       () async {
     final rec = Recorder();
     final m = manager();
@@ -138,7 +144,8 @@ void main() {
     m.dispose();
   });
 
-  test('account switch: a new session (new client) registers afresh rather than rotating',
+  test(
+      'account switch: a new session (new client) registers afresh rather than rotating',
       () async {
     final rec = Recorder();
     final m = manager();
@@ -156,7 +163,9 @@ void main() {
     m.dispose();
   });
 
-  test('remove() performs logout cleanup (DELETE) and is a no-op without a session', () async {
+  test(
+      'remove() performs logout cleanup (DELETE) and is a no-op without a session',
+      () async {
     final rec = Recorder();
     final m = manager();
     await http.runWithClient(() async {
@@ -178,7 +187,9 @@ void main() {
     m2.dispose();
   });
 
-  test('missing authentication: a no-session client issues no request and stays idle', () async {
+  test(
+      'missing authentication: a no-session client issues no request and stays idle',
+      () async {
     final rec = Recorder();
     final m = manager();
     await http.runWithClient(() async {
@@ -191,7 +202,8 @@ void main() {
     m.dispose();
   });
 
-  test('a 409 ownership conflict surfaces through the state (failed), not a silent success',
+  test(
+      'a 409 ownership conflict surfaces through the state (failed), not a silent success',
       () async {
     final rec = Recorder(
       postStatus: 409,
@@ -210,16 +222,19 @@ void main() {
     m.dispose();
   });
 
-  test('a stale in-flight registration is discarded when the session changes mid-flight',
+  test(
+      'a stale in-flight registration is discarded when the session changes mid-flight',
       () async {
     final gate = Completer<void>();
-    final rec = Recorder(gatePost: gate, idBySession: {'sess-a': 99, 'sess-b': 1});
+    final rec =
+        Recorder(gatePost: gate, idBySession: {'sess-a': 99, 'sess-b': 1});
     final m = manager();
     await http.runWithClient(() async {
       m.setToken('tok');
       m.setClient(clientWithSession('sess-a')); // register(a) begins...
       await pump(); // ...and reaches the in-flight await
-      m.setClient(clientWithSession('sess-b')); // session switches before a resolves
+      m.setClient(
+          clientWithSession('sess-b')); // session switches before a resolves
       gate.complete(); // a resolves late (discarded), then b registers
       await m.whenIdle();
     }, rec.client);
@@ -230,7 +245,8 @@ void main() {
     m.dispose();
   });
 
-  test('a token refresh during an in-flight registration rotates in place (no duplicate row)',
+  test(
+      'a token refresh during an in-flight registration rotates in place (no duplicate row)',
       () async {
     final gate = Completer<void>();
     final rec = Recorder(gatePost: gate);
@@ -267,7 +283,8 @@ void main() {
     m.dispose();
   });
 
-  test('after dispose the manager ignores further calls and sends nothing', () async {
+  test('after dispose the manager ignores further calls and sends nothing',
+      () async {
     final rec = Recorder();
     final m = manager();
     m.dispose();
@@ -279,7 +296,8 @@ void main() {
     expect(rec.sent, isEmpty);
   });
 
-  test('registration state changes are observable on the states stream', () async {
+  test('registration state changes are observable on the states stream',
+      () async {
     final rec = Recorder();
     final m = manager();
     final seen = <MoziaPushRegistrationStatus>[];
