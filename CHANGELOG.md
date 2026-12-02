@@ -1,3 +1,7 @@
+## 1.2.0
+
+- Push notifications: additive Dart installation self-management + provider-agnostic token lifecycle helper, mapped to Core 1.3.0 errors. Public API preserved.
+
 # Changelog
 
 All notable changes to `mozia_flutter` are documented here. The package follows semantic
