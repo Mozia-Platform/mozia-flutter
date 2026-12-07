@@ -2,6 +2,11 @@
 
 - Push notifications: additive Dart installation self-management + provider-agnostic token lifecycle helper, mapped to Core 1.3.0 errors. Public API preserved.
 
+> **Push notifications ship as BETA / experimental.** Real-device APNs/FCM delivery has not been
+> independently verified. `provider_accepted` means the provider accepted the request, not that the
+> device received the notification; duplicate delivery is possible and there is no exactly-once
+> guarantee. Push is not production-stable in this release.
+
 # Changelog
 
 All notable changes to `mozia_flutter` are documented here. The package follows semantic
