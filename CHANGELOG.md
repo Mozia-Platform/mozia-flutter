@@ -1,3 +1,9 @@
+## 1.2.1
+
+Maintenance release. Fixes the package version constant (`moziaFlutterVersion`) that was left at
+`1.1.0` in 1.2.0, so the realtime handshake now reports the correct package version (`version=1.2.1`)
+to the transport. No API, behavior or dependency changes.
+
 ## 1.2.0
 
 - Push notifications: additive Dart installation self-management + provider-agnostic token lifecycle helper, mapped to Core 1.3.0 errors. Public API preserved.

@@ -2,7 +2,7 @@ name: mozia_flutter
 description: >-
   Dart and Flutter client for Mozia Core: app-user auth, records with queries
   and ACLs, files, and realtime live queries over Laravel Reverb.
-version: 1.2.0
+version: 1.2.1
 homepage: https://github.com/Mozia-Platform/mozia-flutter
 repository: https://github.com/Mozia-Platform/mozia-flutter
 issue_tracker: https://github.com/Mozia-Platform/mozia-flutter/issues
